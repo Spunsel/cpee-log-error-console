@@ -18,14 +18,13 @@ export class ContentProcessingService {
     /**
      * Process CPEE tree content from log exposition
      * @param {string} rawContent - Raw content from exposition
-     * @param {string} type - 'input' or 'output'
      * @returns {string} Cleaned CPEE content
      */
-    processCPEETreeContent(rawContent, type) {
+    processCPEETreeContent(rawContent) {
         if (!rawContent) {
             return rawContent;
         }
-        return CPEEParser.cleanCPEETreeContent(rawContent, type);
+        return CPEEParser.cleanCPEETreeContent(rawContent);
     }
 
     /**
@@ -52,14 +51,13 @@ export class ContentProcessingService {
     /**
      * Process Mermaid content from log exposition
      * @param {string} rawContent - Raw content from exposition
-     * @param {string} type - 'input' or 'output'
      * @returns {string} Cleaned Mermaid content
      */
-    processMermaidContent(rawContent, type) {
+    processMermaidContent(rawContent) {
         if (!rawContent) {
             return rawContent;
         }
-        return MermaidParser.cleanMermaidContent(rawContent, type);
+        return MermaidParser.cleanMermaidContent(rawContent);
     }
 
     /**
@@ -76,14 +74,13 @@ export class ContentProcessingService {
     /**
      * Process Mermaid content for Raw View (minimal cleaning)
      * @param {string} rawContent - Raw content from exposition
-     * @param {string} type - 'input' or 'output'
      * @returns {string} Minimally cleaned Mermaid content
      */
-    processMermaidForLogView(rawContent, type) {
+    processMermaidForLogView(rawContent) {
         if (!rawContent) {
             return rawContent;
         }
-        return MermaidParser.cleanMermaidForLogView(rawContent, type);
+        return MermaidParser.cleanMermaidForLogView(rawContent);
     }
 
     /**
@@ -111,13 +108,10 @@ export class ContentProcessingService {
             return '<pre><code class="no-content">No user input available</code></pre>';
         }
 
-        // Extract clean user input (remove headers, formatting, normalize whitespace)
-        let cleanedContent = rawContent;
+        // Extract clean user input (remove formatting, normalize whitespace)
+        let cleanedContent = rawContent.trim();
         if (options.extractCleanUserInput && typeof options.extractCleanUserInput === 'function') {
             cleanedContent = options.extractCleanUserInput(rawContent);
-        } else {
-            // Fallback: basic cleaning if extractCleanUserInput not provided
-            cleanedContent = rawContent.replace(/^#\s*User\s*Input\s*:\s*$/gm, '').trim();
         }
 
         if (!cleanedContent) {

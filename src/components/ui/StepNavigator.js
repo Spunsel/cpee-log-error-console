@@ -44,11 +44,21 @@ export class StepNavigator {
             this.insertWrapperIntoDOM(wrapperContainer);
         }
 
+        // Row holding the step navigation and the change summary side by side
+        let navigationRow = document.getElementById('step-navigation-row');
+        if (!navigationRow) {
+            navigationRow = this.domRegistry.createElement('div', {
+                id: 'step-navigation-row',
+                className: 'step-navigation-row'
+            });
+            wrapperContainer.appendChild(navigationRow);
+        }
+
         // Check DOM directly first since element may not be registered yet
         let navContainer = document.getElementById('step-navigation');
         if (!navContainer) {
             navContainer = this.createNavigationContainer();
-            wrapperContainer.appendChild(navContainer);
+            navigationRow.appendChild(navContainer);
         }
 
         // Initialize dropdown elements (now inside navigation container)
@@ -56,13 +66,16 @@ export class StepNavigator {
         this.dropdown.initialize(navContainer);
 
         // Create theme selector (outside step navigation, on its left)
-        this.createThemeSelector(wrapperContainer, navContainer);
+        this.createThemeSelector(wrapperContainer, navigationRow);
 
         // Create scale display (replaces graph-scaler)
         this.createScaleDisplay(wrapperContainer);
 
         // Create metadata display
         this.createMetadataDisplay(wrapperContainer);
+
+        // Create change summary box (next to step navigation)
+        this.createSummaryDisplay(navigationRow);
 
         // Register navigation elements
         this.registerNavigationElements();
@@ -112,7 +125,10 @@ export class StepNavigator {
                     <button id="go-to-start" class="nav-btn nav-btn-start" aria-label="Go to first step" title="Start">${ICONS.NAV_START}</button>
                     <div class="nav-center-group">
                         <button id="prev-step" class="nav-btn nav-btn-prev" aria-label="Previous step" title="Previous (shortcut: ←)">${ICONS.NAV_BACKWARD}</button>
-                        <span id="step-counter">Step 1 of 1</span>
+                        <div class="step-counter-group">
+                            <span id="step-counter">Step 1 of 1</span>
+                            <span id="step-mode" class="step-mode">Mode: -</span>
+                        </div>
                         <button id="next-step" class="nav-btn nav-btn-next" aria-label="Next step" title="Next (shortcut: →)">${ICONS.NAV_FORWARD}</button>
                     </div>
                     <button id="go-to-end" class="nav-btn nav-btn-end" aria-label="Go to last step" title="End">${ICONS.NAV_END}</button>
@@ -136,7 +152,7 @@ export class StepNavigator {
     /**
      * Create theme selector element
      * @param {HTMLElement} wrapperContainer - Wrapper container to append to
-     * @param {HTMLElement} navContainer - Navigation container to insert before
+     * @param {HTMLElement} navContainer - Step navigation row to insert before
      */
     createThemeSelector(wrapperContainer, navContainer) {
         // Check if already exists
@@ -259,21 +275,35 @@ export class StepNavigator {
             return;
         }
 
-        // Create the display element with both UUID and LLM fields
+        // Left: UUID and LLM, right: token usage
         metadataDisplay = this.domRegistry.createElement('div', {
             id: 'metadata-display',
             className: 'metadata-display',
             innerHTML: `
-                <div class="metadata-field">
-                    <span class="metadata-label">Change UUID:</span>
-                    <span class="uuid-wrapper">
-                        <span id="uuid-value">-</span>
-                        <button id="uuid-copy-btn" class="uuid-copy-btn" title="Copy full UUID" style="display: none;">${ICONS.COPY}</button>
-                    </span>
-                </div>
-                <div class="metadata-field">
-                    <span class="metadata-label">Used LLM:</span>
-                    <span id="llm-value">-</span>
+                <div class="metadata-columns">
+                    <div class="metadata-column">
+                        <div class="metadata-field">
+                            <span class="metadata-label">Interaction UUID:</span>
+                            <span class="uuid-wrapper">
+                                <span id="uuid-value" class="metadata-value">-</span>
+                                <button id="uuid-copy-btn" class="uuid-copy-btn" title="Copy full UUID" style="display: none;">${ICONS.COPY}</button>
+                            </span>
+                        </div>
+                        <div class="metadata-field">
+                            <span class="metadata-label">LLM:</span>
+                            <span id="llm-value" class="metadata-value">-</span>
+                        </div>
+                    </div>
+                    <div class="metadata-column">
+                        <div class="metadata-field">
+                            <span class="metadata-label">Input Tokens:</span>
+                            <span id="intent-tokens-value" class="metadata-value">-</span>
+                        </div>
+                        <div class="metadata-field">
+                            <span class="metadata-label">Gen Tokens:</span>
+                            <span id="generation-tokens-value" class="metadata-value">-</span>
+                        </div>
+                    </div>
                 </div>
             `
         });
@@ -355,7 +385,16 @@ export class StepNavigator {
     }
 
     /**
-     * Update metadata display (UUID and LLM)
+     * Format token usage as "input/output (in/out)"
+     * @param {{input: number, output: number}|null} tokens - Token usage
+     * @returns {string} Formatted token usage or '-'
+     */
+    formatTokens(tokens) {
+        return tokens ? `${tokens.input}/${tokens.output} (in/out)` : '-';
+    }
+
+    /**
+     * Update metadata display (summary, UUID, LLM, token usage)
      * @param {CPEEStep} step - Current step
      */
     updateMetadataDisplay(step) {
@@ -363,51 +402,63 @@ export class StepNavigator {
             return;
         }
 
-        const metadataElement = this.domRegistry.getElementSafe('metadataDisplay') || document.getElementById('metadata-display');
+        let metadataElement = this.domRegistry.getElementSafe('metadataDisplay') || document.getElementById('metadata-display');
         if (!metadataElement) {
-            // Try to create it if it doesn't exist
-            // Find the wrapper container to append to
-            const wrapperContainer = document.getElementById('navigation-wrapper');
-            this.createMetadataDisplay(wrapperContainer);
-            const retryElement = this.domRegistry.getElementSafe('metadataDisplay') || document.getElementById('metadata-display');
-            if (retryElement) {
-                const uuidValue = retryElement.querySelector('#uuid-value');
-                const uuidCopyBtn = retryElement.querySelector('#uuid-copy-btn');
-                const fullUuid = step.changeUuid || '-';
-                
-                if (uuidValue) {
-                    uuidValue.textContent = this.formatUUID(fullUuid);
-                    uuidValue.setAttribute('data-full-uuid', fullUuid);
-                }
-                if (uuidCopyBtn) {
-                    uuidCopyBtn.style.display = fullUuid !== '-' ? 'inline-flex' : 'none';
-                }
-                
-                const llmValue = retryElement.querySelector('#llm-value');
-                if (llmValue) {
-                    llmValue.textContent = step.usedLLM || '-';
-                }
+            this.createMetadataDisplay(document.getElementById('navigation-wrapper'));
+            metadataElement = this.domRegistry.getElementSafe('metadataDisplay') || document.getElementById('metadata-display');
+            if (!metadataElement) {
+                return;
             }
-            return;
         }
 
-        // Update UUID
-        const uuidValue = metadataElement.querySelector('#uuid-value');
+        const setText = (selector, text) => {
+            const element = metadataElement.querySelector(selector);
+            if (element) {
+                element.textContent = text;
+            }
+            return element;
+        };
+
+        const fullUuid = step.interactionUuid || '-';
+        setText('#uuid-value', this.formatUUID(fullUuid))?.setAttribute('data-full-uuid', fullUuid);
         const uuidCopyBtn = metadataElement.querySelector('#uuid-copy-btn');
-        const fullUuid = step.changeUuid || '-';
-        
-        if (uuidValue) {
-            uuidValue.textContent = this.formatUUID(fullUuid);
-            uuidValue.setAttribute('data-full-uuid', fullUuid);
-        }
         if (uuidCopyBtn) {
             uuidCopyBtn.style.display = fullUuid !== '-' ? 'inline-flex' : 'none';
         }
 
-        // Update LLM
-        const llmValue = metadataElement.querySelector('#llm-value');
-        if (llmValue) {
-            llmValue.textContent = step.usedLLM || '-';
+        setText('#llm-value', step.usedLLM || '-');
+        setText('#intent-tokens-value', this.formatTokens(step.intentTokens));
+        setText('#generation-tokens-value', this.formatTokens(step.generationTokens));
+    }
+
+    /**
+     * Create the change summary box next to the step navigation
+     * @param {HTMLElement} wrapperContainer - Step navigation row to append to
+     */
+    createSummaryDisplay(wrapperContainer) {
+        if (!wrapperContainer || document.getElementById('step-summary')) {
+            return;
+        }
+
+        const summaryDisplay = this.domRegistry.createElement('div', {
+            id: 'step-summary',
+            className: 'step-summary',
+            innerHTML: `
+                <span class="metadata-label">Summary:</span>
+                <span id="summary-value" class="step-summary-value">-</span>
+            `
+        });
+        wrapperContainer.appendChild(summaryDisplay);
+    }
+
+    /**
+     * Update the change summary box
+     * @param {CPEEStep|null} step - Current step
+     */
+    updateSummaryDisplay(step) {
+        const summaryValue = document.getElementById('summary-value');
+        if (summaryValue) {
+            summaryValue.textContent = step?.changeSummary || '-';
         }
     }
 
@@ -441,8 +492,14 @@ export class StepNavigator {
             counter.textContent = `Step ${navInfo.currentStep} of ${navInfo.totalSteps}`;
         }
 
-        // Update metadata display if step is available
         const currentStep = this.instanceService.getCurrentStep();
+        const modeElement = document.getElementById('step-mode');
+        if (modeElement) {
+            modeElement.textContent = `Mode: ${currentStep?.mode || '-'}`;
+        }
+        this.updateSummaryDisplay(currentStep);
+
+        // Update metadata display if step is available
         if (currentStep) {
             this.updateMetadataDisplay(currentStep);
         }

@@ -743,7 +743,7 @@ export class MermaidParser {
         // Remove HTML comments and extra whitespace
         let cleanedCode = code.replace(/<!--[\s\S]*?-->/g, '').trim();
 
-        // Remove CPEE-style comments (e.g., "%% Output Intermediate", "%% Input Intermediate")
+        // Remove Mermaid comment lines
         cleanedCode = cleanedCode.replace(/^\s*%%.*$/gm, '').trim();
 
         // Extract Mermaid code from markdown code blocks
@@ -815,10 +815,9 @@ export class MermaidParser {
      * Removes all indentation: all lines start at column 0
      * 
      * @param {string} content - Raw content from exposition
-     * @param {string} type - 'input' or 'output'
      * @returns {string} Cleaned content with all indentation removed
      */
-    static cleanMermaidContent(content, type) {
+    static cleanMermaidContent(content) {
         if (!content) { 
             return content;
         }
@@ -831,13 +830,6 @@ export class MermaidParser {
         cleaned = cleaned.replace(/\\t/g, '\t');
         cleaned = cleaned.replace(/\\"/g, '"');
         cleaned = cleaned.replace(/\\\\/g, '\\');
-        
-        // Remove Mermaid comments
-        if (type === 'input') {
-            cleaned = cleaned.replace(/%% Input Intermediate\s*/g, '');
-        } else if (type === 'output') {
-            cleaned = cleaned.replace(/%% Output Intermediate\s*/g, '');
-        }
         
         // Extract ONLY the content within ```mermaid code block for Cleaned View
         // This removes all surrounding text description and shows only the Mermaid diagram code
@@ -873,10 +865,9 @@ export class MermaidParser {
      * Removes all indentation: all lines start at column 0
      * 
      * @param {string} content - Raw content from exposition
-     * @param {string} type - 'input' or 'output'
      * @returns {string} Minimally cleaned content with all indentation removed
      */
-    static cleanMermaidForLogView(content, type) {
+    static cleanMermaidForLogView(content) {
         if (!content) { 
             return content;
         }
@@ -889,13 +880,6 @@ export class MermaidParser {
         cleaned = cleaned.replace(/\\t/g, '\t');
         cleaned = cleaned.replace(/\\"/g, '"');
         cleaned = cleaned.replace(/\\\\/g, '\\');
-        
-        // Remove Mermaid comments (%% Input Intermediate or %% Output Intermediate)
-        if (type === 'input') {
-            cleaned = cleaned.replace(/^\s*%%\s*Input\s+Intermediate\s*$/gm, '');
-        } else if (type === 'output') {
-            cleaned = cleaned.replace(/^\s*%%\s*Output\s+Intermediate\s*$/gm, '');
-        }
         
         // Remove markdown code block markers at the start
                 cleaned = cleaned.replace(/^\s*```\s*mermaid\s*\n?/i, '');

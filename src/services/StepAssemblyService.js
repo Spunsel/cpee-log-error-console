@@ -56,39 +56,9 @@ export class StepAssemblyService {
         
         console.log(`[StepAssemblyService] Parsing steps from log (calculateTraces: ${calculateTraces})`);
         
-        // Find all exposition events using EventProcessingService
-        const expositionEvents = this.eventProcessingService.filterEventsByTransition(logData, 'description/exposition');
+        const steps = this.eventProcessingService.groupExpositionEventsByInteraction(logData);
         
-        console.log(`[StepAssemblyService] Found ${expositionEvents.length} exposition events`);
-        
-        // Group by change_uuid
-        const stepGroups = {};
-        expositionEvents.forEach(eventWrapper => {
-            const actualEvent = eventWrapper.event;
-            const changeUuid = actualEvent['cpee:change_uuid'];
-            const timestamp = actualEvent['time:timestamp'];
-            
-            if (changeUuid) {
-                if (!stepGroups[changeUuid]) {
-                    stepGroups[changeUuid] = {
-                        changeUuid: changeUuid,
-                        events: [],
-                        timestamp: timestamp
-                    };
-                }
-                stepGroups[changeUuid].events.push(actualEvent);
-                
-                // Keep earliest timestamp for step ordering
-                if (timestamp && timestamp < stepGroups[changeUuid].timestamp) {
-                    stepGroups[changeUuid].timestamp = timestamp;
-                }
-            }
-        });
-        
-        // Convert to array and sort chronologically
-        const steps = Object.values(stepGroups).sort((a, b) => 
-            new Date(a.timestamp) - new Date(b.timestamp)
-        );
+        console.log(`[StepAssemblyService] Found ${steps.length} model generation interactions`);
         
         // Extract content from each step and create CPEEStep objects
         const cpeeSteps = steps.map((step, index) => {
@@ -98,10 +68,12 @@ export class StepAssemblyService {
             // Create step with extracted content
             const cpeeStep = new CPEEStep(
                 index + 1,
-                step.changeUuid,
+                step.interactionUuid,
                 step.timestamp,
                 content
             );
+            cpeeStep.usedLLM = this.eventProcessingService.getUsedLLM(step.events);
+            Object.assign(cpeeStep, this.eventProcessingService.extractStepMetadata(step.events));
             
             // Process events to populate raw content
             step.events.forEach(event => {
@@ -134,36 +106,38 @@ export class StepAssemblyService {
      * @private
      */
     processExpositionEvent(event, cpeeStep) {
-        const exposition = event['cpee:exposition'] || '';
+        const exposition = String(event['cpee:exposition'] ?? '');
         
-        if (exposition.includes('<!-- Input CPEE-Tree -->')) {
-            const cleanedContent = this.contentProcessingService.processCPEETreeContent(exposition, 'input');
-            cpeeStep.setInputCpeeTreeRaw(cleanedContent);
-            cpeeStep.getInputCpeeTreeRaw().setRawExposition(exposition); // Store completely unprocessed content for Raw View
-        } else if (exposition.includes('%% Input Intermediate')) {
-            const cleanedContent = this.contentProcessingService.processMermaidContent(exposition, 'input');
-            const mermaidRaw = cpeeStep.getInputMermaidRaw();
-            mermaidRaw.setContent(cleanedContent);
-            mermaidRaw.setRawExposition(exposition); // Store completely unprocessed content for Raw View
-            cpeeStep.setInputMermaidRaw(mermaidRaw);
-        } else if (exposition.includes('# User Input:') || exposition.includes('User Input:')) {
-            const processedContent = this.contentProcessingService.processUserInput(exposition);
-            cpeeStep.setUserInputRaw(processedContent);
-        } else if (exposition.includes('# Used LLM:')) {
-            const llmMatch = exposition.match(/#\s*Used\s*LLM:\s*([^\n]+)/i);
-            if (llmMatch && llmMatch[1]) {
-                cpeeStep.usedLLM = llmMatch[1].trim();
+        switch (this.eventProcessingService.getExpositionSection(event)) {
+            case 'inputCpeeTree': {
+                const cleanedContent = this.contentProcessingService.processCPEETreeContent(exposition);
+                cpeeStep.setInputCpeeTreeRaw(cleanedContent);
+                cpeeStep.getInputCpeeTreeRaw().setRawExposition(exposition); // Store completely unprocessed content for Raw View
+                break;
             }
-        } else if (exposition.includes('%% Output Intermediate')) {
-            const cleanedContent = this.contentProcessingService.processMermaidContent(exposition, 'output');
-            const mermaidRaw = cpeeStep.getOutputMermaidRaw();
-            mermaidRaw.setContent(cleanedContent);
-            mermaidRaw.setRawExposition(exposition); // Store completely unprocessed content for Raw View
-            cpeeStep.setOutputMermaidRaw(mermaidRaw);
-        } else if (exposition.includes('<!-- Output CPEE-Tree -->')) {
-            const cleanedContent = this.contentProcessingService.processCPEETreeContent(exposition, 'output');
-            cpeeStep.setOutputCpeeTreeRaw(cleanedContent);
-            cpeeStep.getOutputCpeeTreeRaw().setRawExposition(exposition); // Store completely unprocessed content for Raw View
+            case 'inputIntermediate': {
+                const mermaidRaw = cpeeStep.getInputMermaidRaw();
+                mermaidRaw.setContent(this.contentProcessingService.processMermaidContent(exposition));
+                mermaidRaw.setRawExposition(exposition); // Store completely unprocessed content for Raw View
+                cpeeStep.setInputMermaidRaw(mermaidRaw);
+                break;
+            }
+            case 'userInput':
+                cpeeStep.setUserInputRaw(this.contentProcessingService.processUserInput(exposition));
+                break;
+            case 'outputIntermediate': {
+                const mermaidRaw = cpeeStep.getOutputMermaidRaw();
+                mermaidRaw.setContent(this.contentProcessingService.processMermaidContent(exposition));
+                mermaidRaw.setRawExposition(exposition); // Store completely unprocessed content for Raw View
+                cpeeStep.setOutputMermaidRaw(mermaidRaw);
+                break;
+            }
+            case 'outputCpeeTree': {
+                const cleanedContent = this.contentProcessingService.processCPEETreeContent(exposition);
+                cpeeStep.setOutputCpeeTreeRaw(cleanedContent);
+                cpeeStep.getOutputCpeeTreeRaw().setRawExposition(exposition); // Store completely unprocessed content for Raw View
+                break;
+            }
         }
     }
 }

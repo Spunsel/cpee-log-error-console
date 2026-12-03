@@ -1,8 +1,27 @@
 /**
  * Event Processing Service
- * Handles filtering, grouping, and processing of log events by change UUID
+ * Handles filtering, grouping, and processing of log events by interaction UUID
  * Single responsibility: Event processing operations
  */
+
+const EXPOSITION_TRANSITION = 'status/exposition';
+const MODEL_GENERATION_TYPE = 'Model Generation';
+const INTENT_HANDLING_TYPE = 'Intent Handling';
+
+/**
+ * Step content section for each cpee:info lifecycle/artefact pair of a Model Generation exposition
+ */
+const SECTION_BY_LIFECYCLE_AND_ARTEFACT = {
+    input: {
+        'CPEE Tree': 'inputCpeeTree',
+        'Mermaid': 'inputIntermediate',
+        'User Input': 'userInput'
+    },
+    result: {
+        'Mermaid': 'outputIntermediate',
+        'CPEE Tree': 'outputCpeeTree'
+    }
+};
 
 export class EventProcessingService {
     /**
@@ -34,46 +53,120 @@ export class EventProcessingService {
     }
 
     /**
-     * Get exposition events grouped by change UUID
-     * @param {Array} events - Array of all events
-     * @returns {Object} Events grouped by cpee:change_uuid
-     * @throws {Error} If events parameter is invalid
+     * Get the step content section an exposition event belongs to, based on its cpee:info
+     * @param {Object} event - Unwrapped exposition event
+     * @returns {string|null} Section key (e.g. 'inputCpeeTree') or null if the event is not step content
      */
-    getExpositionEventsByChangeUUID(events) {
-        if (!Array.isArray(events)) {
-            throw new Error('EventProcessingService: Events must be an array');
+    getExpositionSection(event) {
+        const info = event?.['cpee:info'];
+        if (info?.type !== MODEL_GENERATION_TYPE) {
+            return null;
         }
-        
-        const expositionEvents = this.filterEventsByTransition(events, 'description/exposition');
-        const grouped = {};
+        return SECTION_BY_LIFECYCLE_AND_ARTEFACT[info.lifecycle]?.[info.artefact] ?? null;
+    }
 
-        expositionEvents.forEach(event => {
-            const actualEvent = event.event;
-            const changeUUID = actualEvent['cpee:change_uuid'];
-            
-            if (changeUUID) {
-                if (!grouped[changeUUID]) {
-                    grouped[changeUUID] = [];
-                }
-                grouped[changeUUID].push(actualEvent);
+    /**
+     * Group Intent Handling and Model Generation exposition events into steps by cpee:interaction_uuid.
+     * Interactions without any Model Generation step content (e.g. denied intents) are omitted.
+     * @param {Array} logData - Parsed log events
+     * @returns {Array<{interactionUuid: string, events: Array, timestamp: string}>} Steps in chronological order
+     * @throws {Error} If logData is invalid
+     */
+    groupExpositionEventsByInteraction(logData) {
+        const stepGroups = new Map();
+
+        for (const eventWrapper of this.filterEventsByTransition(logData, EXPOSITION_TRANSITION)) {
+            const event = eventWrapper.event;
+            const interactionUuid = event['cpee:interaction_uuid'];
+            const type = event['cpee:info']?.type;
+            if (!interactionUuid || (type !== MODEL_GENERATION_TYPE && type !== INTENT_HANDLING_TYPE)) {
+                continue;
             }
-        });
 
-        // Sort events within each group by timestamp
-        Object.keys(grouped).forEach(uuid => {
-            grouped[uuid].sort((a, b) => {
-                const timeA = a['time:timestamp'] || '';
-                const timeB = b['time:timestamp'] || '';
-                return timeA.localeCompare(timeB);
-            });
-        });
+            if (!stepGroups.has(interactionUuid)) {
+                stepGroups.set(interactionUuid, { interactionUuid, events: [], timestamp: null, hasContent: false });
+            }
+            const group = stepGroups.get(interactionUuid);
+            group.events.push(event);
+            group.hasContent ||= this.getExpositionSection(event) !== null;
 
-        return grouped;
+            const timestamp = event['time:timestamp'];
+            if (timestamp && (!group.timestamp || new Date(timestamp) < new Date(group.timestamp))) {
+                group.timestamp = timestamp;
+            }
+        }
+
+        return [...stepGroups.values()]
+            .filter(group => group.hasContent)
+            .map(({ interactionUuid, events, timestamp }) => ({ interactionUuid, events, timestamp }))
+            .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+    }
+
+    /**
+     * Get the LLM used for a step from the cpee:info of its Model Generation events
+     * @param {Array} events - Unwrapped exposition events of a single step
+     * @returns {string|null} LLM name or null if none is logged
+     */
+    getUsedLLM(events) {
+        const generationEvent = events.find(event =>
+            event['cpee:info']?.type === MODEL_GENERATION_TYPE && event['cpee:info'].llm
+        );
+        return generationEvent?.['cpee:info'].llm ?? null;
+    }
+
+    /**
+     * Extract step metadata (mode, token usage, change summary) from the exposition events of a step
+     * @param {Array} events - Unwrapped exposition events of a single step
+     * @returns {{mode: string|null, intentTokens: {input: number, output: number}|null, generationTokens: {input: number, output: number}|null, changeSummary: string|null}}
+     */
+    extractStepMetadata(events) {
+        const metadata = { mode: null, intentTokens: null, generationTokens: null, changeSummary: null };
+
+        for (const event of events) {
+            const { type, lifecycle, artefact } = event['cpee:info'] ?? {};
+            const exposition = event['cpee:exposition'];
+
+            if (artefact === 'Tokens' && lifecycle === 'result') {
+                const tokens = this.parseTokenUsage(exposition);
+                if (type === INTENT_HANDLING_TYPE) {
+                    metadata.intentTokens = tokens;
+                } else if (type === MODEL_GENERATION_TYPE) {
+                    metadata.generationTokens = tokens;
+                }
+            } else if (type === MODEL_GENERATION_TYPE && lifecycle === 'start' && artefact === 'Message') {
+                metadata.mode = String(exposition ?? '').trim().replace(/\s+model$/i, '') || null;
+            } else if (type === MODEL_GENERATION_TYPE && lifecycle === 'result' && artefact === 'Change Summary') {
+                metadata.changeSummary = String(exposition ?? '').trim() || null;
+            }
+        }
+
+        return metadata;
+    }
+
+    /**
+     * Parse a Tokens exposition ('{"input":1337,"output":293}')
+     * @param {string|Object} exposition - Raw exposition value
+     * @returns {{input: number, output: number}|null} Token usage or null if not parseable
+     */
+    parseTokenUsage(exposition) {
+        let tokens = exposition;
+        if (typeof exposition === 'string') {
+            try {
+                tokens = JSON.parse(exposition);
+            } catch {
+                return null;
+            }
+        }
+        if (!tokens || typeof tokens !== 'object') {
+            return null;
+        }
+        const input = Number(tokens.input);
+        const output = Number(tokens.output);
+        return Number.isFinite(input) && Number.isFinite(output) ? { input, output } : null;
     }
 
     /**
      * Lightweight check to see if log has any steps (for scanning optimization)
-     * Stops early after finding first step instead of parsing all content
      * @param {Array} logData - Parsed log events
      * @returns {{hasSteps: boolean, stepCount: number}} Object indicating if steps exist and count
      * @throws {Error} If logData is invalid
@@ -82,26 +175,8 @@ export class EventProcessingService {
         if (!Array.isArray(logData)) {
             throw new Error('EventProcessingService: Log data must be an array');
         }
-        
-        // Find all exposition events using existing filter method
-        const expositionEvents = this.filterEventsByTransition(logData, 'description/exposition');
-        
-        if (expositionEvents.length === 0) {
-            return { hasSteps: false, stepCount: 0 };
-        }
-        
-        // Group by change_uuid to count unique steps (early exit optimization)
-        const stepGroups = new Set();
-        for (const eventWrapper of expositionEvents) {
-            const actualEvent = eventWrapper.event;
-            const changeUuid = actualEvent['cpee:change_uuid'];
-            
-            if (changeUuid) {
-                stepGroups.add(changeUuid);
-            }
-        }
-        
-        const stepCount = stepGroups.size;
+
+        const stepCount = this.groupExpositionEventsByInteraction(logData).length;
         return { hasSteps: stepCount > 0, stepCount };
     }
 
@@ -120,22 +195,9 @@ export class EventProcessingService {
         };
         
         events.forEach(event => {
-            const exposition = event['cpee:exposition'] || '';
-            
-            if (exposition.includes('<!-- Input CPEE-Tree -->')) {
-                content.inputCpeeTree = exposition;
-            }
-            if (exposition.includes('%% Input Intermediate')) {
-                content.inputIntermediate = exposition;
-            }
-            if (exposition.includes('# User Input:') || exposition.includes('User Input:')) {
-                content.userInput = exposition;
-            }
-            if (exposition.includes('%% Output Intermediate')) {
-                content.outputIntermediate = exposition;
-            }
-            if (exposition.includes('<!-- Output CPEE-Tree -->')) {
-                content.outputCpeeTree = exposition;
+            const section = this.getExpositionSection(event);
+            if (section) {
+                content[section] = String(event['cpee:exposition'] ?? '');
             }
         });
         
@@ -144,7 +206,7 @@ export class EventProcessingService {
 
     /**
      * Extract clean user input text from raw log content
-     * Removes headers, formatting, and normalizes whitespace
+     * Removes formatting and normalizes whitespace
      * @param {string} content - Raw content from logs
      * @returns {string} Clean user input text
      */
@@ -153,11 +215,8 @@ export class EventProcessingService {
             return '';
         }
 
-        // Remove the "# User Input:" header line
-        let cleanedText = content.replace(/^#\s*User\s*Input\s*:\s*$/gm, '').trim();
-        
         // Remove any leading whitespace from each line (handles indentation)
-        cleanedText = cleanedText.split('\n').map(line => line.trimStart()).join('\n');
+        let cleanedText = content.trim().split('\n').map(line => line.trimStart()).join('\n');
         
         // Remove any additional comment patterns that might be present
         cleanedText = cleanedText.replace(/<!--[\s\S]*?-->/g, '').trim();

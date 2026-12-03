@@ -25,8 +25,9 @@ PROCESS_START = 113464
 PROCESS_END = 114207  # inclusive, same as PowerShell @(87259..90666)
 
 # Current generation — new entries are written into this generation's section.
-# Change to "generation3" (or any name) to start a new generation bucket.
-CURRENT_GENERATION = "generation2"
+# Change to "generation4" (or any name) to start a new generation bucket; it also needs
+# an array in ConfigManager.js (ui.instances) and a button in index.html.
+CURRENT_GENERATION = "generation3"
 
 MAX_WORKERS = 100
 HTTP_TIMEOUT = 30
@@ -89,7 +90,7 @@ def fetch_one(process_number: int, output_dir: Path) -> dict:
         log_bytes = http_get_bytes(f"https://cpee.org/logs/{uuid}.xes.yaml")
         content = log_bytes.decode("utf-8")
         head = content[: min(len(content), 1_000_000)]
-        if re.search(r"exposition", head, re.IGNORECASE):
+        if "cpee:lifecycle:transition: status/exposition" in head:
             out_path = output_dir / f"{uuid}.xes.yaml"
             out_path.write_text(content, encoding="utf-8")
             return {
@@ -121,16 +122,15 @@ def update_config_manager(project_root: Path, added_instances: list[str]) -> Non
 
     config_content = config_path.read_text(encoding="utf-8")
     match = re.search(
-        r"(generation2:\s*\[\s*\n)(.*?)(\n\s*\],)",
+        rf"\b{CURRENT_GENERATION}\s*:\s*\[(.*?)\]",
         config_content,
         flags=re.DOTALL,
     )
     if not match:
-        cprint("Could not find generation2 array in ConfigManager.js", YELLOW)
+        cprint(f"Could not find {CURRENT_GENERATION} array in ConfigManager.js", YELLOW)
         return
 
-    before_array, existing_array, after_array = match.group(1), match.group(2), match.group(3)
-    existing_numbers = [int(n) for n in re.findall(r"\d+", existing_array)]
+    existing_numbers = [int(n) for n in re.findall(r"\d+", match.group(1))]
     new_instances_desc = sorted((int(n) for n in added_instances), reverse=True)
     # First occurrence wins, matching PowerShell Select-Object -Unique
     all_numbers = list(dict.fromkeys(new_instances_desc + existing_numbers))
@@ -144,17 +144,15 @@ def update_config_manager(project_root: Path, added_instances: list[str]) -> Non
             line += ","
         formatted_lines.append(line)
 
-    new_generation2_section = before_array + "\n".join(formatted_lines) + after_array
-    updated_content = re.sub(
-        r"generation2:\s*\[.*?\n\s*\],",
-        new_generation2_section,
-        config_content,
-        count=1,
-        flags=re.DOTALL,
+    new_array_section = (
+        f"{CURRENT_GENERATION}: [\n" + "\n".join(formatted_lines) + "\n                ]"
+    )
+    updated_content = (
+        config_content[: match.start()] + new_array_section + config_content[match.end() :]
     )
     config_path.write_text(updated_content, encoding="utf-8")
     cprint(
-        f"ConfigManager.js updated with {len(added_instances)} new instances in generation2",
+        f"ConfigManager.js updated with {len(added_instances)} new instances in {CURRENT_GENERATION}",
         GREEN,
     )
 
@@ -231,7 +229,7 @@ def main() -> int:
                 )
                 last_reported = completed
 
-    cprint(f"\nFound {uuid_found} UUIDs; {selected} logs match 'exposition'", GREEN)
+    cprint(f"\nFound {uuid_found} UUIDs; {selected} logs match 'status/exposition'", GREEN)
 
     # ========== STEP 3: Save to Fallback ==========
     cprint("\nSaving to fallback...", CYAN)

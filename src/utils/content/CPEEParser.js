@@ -287,25 +287,14 @@ export class CPEEParser {
      * only the <description> subtree is returned so the Cleaned View is uncluttered.
      * 
      * @param {string} content - Raw content from exposition
-     * @param {string} type - 'input' or 'output'
      * @returns {string} Cleaned content containing only the <description> block
      */
-    static cleanCPEETreeContent(content, type) {
+    static cleanCPEETreeContent(content) {
         if (!content) { 
             return content;
         }
         
-        let cleaned = content;
-        
-        // Remove CPEE tree comments based on type
-        if (type === 'input') {
-            cleaned = cleaned.replace(/<!-- Input CPEE-Tree -->\s*/g, '');
-        } else if (type === 'output') {
-            cleaned = cleaned.replace(/<!-- Output CPEE-Tree -->\s*/g, '');
-        }
-        
-        // Remove any leading/trailing whitespace
-        cleaned = cleaned.trim();
+        const cleaned = content.trim();
         
         // Parse and extract just the <description> block if it is nested inside a wrapper
         try {

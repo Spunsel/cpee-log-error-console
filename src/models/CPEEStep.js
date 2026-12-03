@@ -10,9 +10,9 @@ import { CPEETreeRaw } from './CPEETreeRaw.js';
 import { UserInput } from './UserInputRaw.js';
 
 export class CPEEStep {
-    constructor(stepNumber, changeUuid, timestamp, content) {
+    constructor(stepNumber, interactionUuid, timestamp, content) {
         this.stepNumber = stepNumber;
-        this.changeUuid = changeUuid;
+        this.interactionUuid = interactionUuid;
         this.timestamp = timestamp;
         this.content = content || {
             inputCpeeTree: 'Not found',
@@ -24,6 +24,10 @@ export class CPEEStep {
         
         // Metadata
         this.usedLLM = null; // LLM model used for this step
+        this.mode = null; // e.g. 'Create' or 'Adapt'
+        this.intentTokens = null; // { input, output }
+        this.generationTokens = null; // { input, output }
+        this.changeSummary = null;
         
         // Raw content storage
         this.rawContent = {
@@ -125,8 +129,13 @@ export class CPEEStep {
     toObject() {
         return {
             stepNumber: this.stepNumber,
-            changeUuid: this.changeUuid,
+            interactionUuid: this.interactionUuid,
             timestamp: this.timestamp,
+            usedLLM: this.usedLLM,
+            mode: this.mode,
+            intentTokens: this.intentTokens ? { ...this.intentTokens } : null,
+            generationTokens: this.generationTokens ? { ...this.generationTokens } : null,
+            changeSummary: this.changeSummary,
             content: { ...this.content },
             //  Include raw content in serialization
             rawContent: {
@@ -153,10 +162,15 @@ export class CPEEStep {
     static async fromObject(obj) {
         const step = new CPEEStep(
             obj.stepNumber,
-            obj.changeUuid,
+            obj.interactionUuid,
             obj.timestamp,
             obj.content
         );
+        step.usedLLM = obj.usedLLM ?? null;
+        step.mode = obj.mode ?? null;
+        step.intentTokens = obj.intentTokens ?? null;
+        step.generationTokens = obj.generationTokens ?? null;
+        step.changeSummary = obj.changeSummary ?? null;
         
         //  Restore raw content from serialization
         if (obj.rawContent) {

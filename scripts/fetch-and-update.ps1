@@ -7,11 +7,12 @@
 # raw bytes and decoded as UTF-8; fallback logs are stored as gzip (.xes.yaml.gz).
 
 # Process numbers to fetch
-$processNumbers = @(111538..113484)
+$processNumbers = @(20221..20222)
 
 # Current generation — new entries are written into this generation's section.
-# Change to "generation3" (or any name) to start a new generation bucket.
-$currentGeneration = "generation2"
+# Change to "generation4" (or any name) to start a new generation bucket; it also needs
+# an array in ConfigManager.js (ui.instances) and a button in index.html.
+$currentGeneration = "generation3"
 
 # Resolve project root (parent of scripts/)
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
@@ -157,7 +158,7 @@ $combinedScript = {
         } finally {
             $wc2.Dispose()
         }
-        if ($content.Substring(0, [Math]::Min($content.Length, 1000000)) -match "exposition") {
+        if ($content.Substring(0, [Math]::Min($content.Length, 1000000)) -match "cpee:lifecycle:transition: status/exposition") {
             $outPath = Join-Path $outputDir "${uuid}.xes.yaml"
             [System.IO.File]::WriteAllText($outPath, $content, (New-Object System.Text.UTF8Encoding $false))
             return @{ ProcessNumber = $processNumber; UUID = $uuid; Success = $true; Selected = $true }
@@ -218,7 +219,7 @@ while ($pending.Count -gt 0) {
 
 $runspacePool.Close()
 $runspacePool.Dispose()
-Write-Host "`nFound $uuidFound UUIDs; $selected logs match 'exposition'" -ForegroundColor Green
+Write-Host "`nFound $uuidFound UUIDs; $selected logs match 'status/exposition'" -ForegroundColor Green
 
 # ========== STEP 3: Save to Fallback ==========
 Write-Host "`nSaving to fallback..." -ForegroundColor Cyan
@@ -248,8 +249,6 @@ $selectedMapping.GetEnumerator() | ForEach-Object {
     $originalNum = $_.Key
     $uuid        = $_.Value
 
-    # In generation2 the key stored in the JSON is the plain instance number.
-    # Other generations (1, future) also use the plain number directly.
     $entryKey = $originalNum
 
     if (-not $currentGenEntries.Contains($entryKey)) {
@@ -342,23 +341,10 @@ if ($addedInstances.Count -gt 0) {
         # Read the entire file
         $configContent = Get-Content $configPath -Raw -Encoding UTF8
         
-        # Find the generation2 array
-        if ($configContent -match '(?s)(generation2:\s*\[\s*\n)(.*?)(\n\s*\],)') {
-            $beforeArray = $matches[1]
-            $existingArray = $matches[2]
-            $afterArray = $matches[3]
-            
-            # Parse existing numbers from the array (handles various formats)
-            $existingNumbers = @()
-            $existingArray -split '[\n,]' | ForEach-Object {
-                $line = $_.Trim()
-                if ($line -match '\d+') {
-                    $numbers = [regex]::Matches($line, '\d+')
-                    foreach ($match in $numbers) {
-                        $existingNumbers += [int]$match.Value
-                    }
-                }
-            }
+        # Find the current generation's array (may be empty)
+        $arrayMatch = [regex]::Match($configContent, "(?s)\b$currentGeneration\s*:\s*\[(.*?)\]")
+        if ($arrayMatch.Success) {
+            $existingNumbers = @([regex]::Matches($arrayMatch.Groups[1].Value, '\d+') | ForEach-Object { [int]$_.Value })
             
             # Combine new instances (descending) with existing numbers
             $newInstancesDescending = $addedInstances | Sort-Object { [int]$_ } -Descending
@@ -376,20 +362,16 @@ if ($addedInstances.Count -gt 0) {
                 $formattedLines += $line
             }
             
-            $newArrayContent = $formattedLines -join "`n"
-            
-            # Reconstruct the generation2 section
-            $newGeneration2Section = $beforeArray + $newArrayContent + $afterArray
-            
-            # Replace in the original content
-            $updatedContent = $configContent -replace '(?s)generation2:\s*\[.*?\n\s*\],', $newGeneration2Section
+            $newArraySection = "${currentGeneration}: [`n" + ($formattedLines -join "`n") + "`n                ]"
+            $updatedContent = $configContent.Substring(0, $arrayMatch.Index) + $newArraySection +
+                $configContent.Substring($arrayMatch.Index + $arrayMatch.Length)
             
             # Write back to file with UTF-8 encoding (no BOM)
             [System.IO.File]::WriteAllText((Resolve-Path $configPath).Path, $updatedContent, $utf8NoBom)
             
-            Write-Host "ConfigManager.js updated with $($addedInstances.Count) new instances in generation2" -ForegroundColor Green
+            Write-Host "ConfigManager.js updated with $($addedInstances.Count) new instances in $currentGeneration" -ForegroundColor Green
         } else {
-            Write-Host "Could not find generation2 array in ConfigManager.js" -ForegroundColor Yellow
+            Write-Host "Could not find $currentGeneration array in ConfigManager.js" -ForegroundColor Yellow
         }
     } else {
         Write-Host "ConfigManager.js not found at $configPath" -ForegroundColor Yellow

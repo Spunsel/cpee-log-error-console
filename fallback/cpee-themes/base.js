@@ -1,13 +1,3 @@
-/*
- * The following code is derived from the CPEE project:
- * https://github.com/etm/CPEE/tree/cpee2/cockpit/themes
- *
- * Copyright (c) Juergen Mangler and the CPEE contributors.
- * Licensed under the GNU Lesser General Public License v3.0 (LGPL-3.0).
- *
- * This code was copied from the CPEE project and has been
- * incorporated into this project with modifications.
- */
 function WFAdaptorManifestationBase(adaptor) {
   var self = this;
 
@@ -25,7 +15,6 @@ function WFAdaptorManifestationBase(adaptor) {
   this.source = function(base,opts) {
     if (base[0].namespaceURI == "http://relaxng.org/ns/structure/1.0") {
       $('#relaxngworker').empty();
-      self.adaptor.description.reset_used_id_list();
       var rngw = new RelaxNGui(base,$('#relaxngworker'),self.adaptor.description.context_eval);
       var nnew = $(rngw.save().documentElement);
       return(nnew);
@@ -45,7 +34,7 @@ function WFAdaptorManifestationBase(adaptor) {
   //{{{ Return the svgid for the selected task
   this.selected = function(){
     var svgid = 'unknown';
-    _.each(self.adaptor.illustrator.get_elements(),function(value,key) {
+    self.adaptor.illustrator.get_elements().each(function(key,value) {
       if ($(value).hasClass('selected')) {
         svgid = $(value).attr('element-id');
       }
@@ -55,7 +44,7 @@ function WFAdaptorManifestationBase(adaptor) {
   //{{{ Return the svgids for all marked tasks
   this.marked = function(){
     var svgid = [];
-    _.each(self.adaptor.illustrator.get_elements(),function(value,key) {
+    self.adaptor.illustrator.get_elements().each(function(key,value) {
       if ($(value).hasClass('marked')) {
         svgid.push($(value).attr('element-id'));
       }
@@ -65,7 +54,7 @@ function WFAdaptorManifestationBase(adaptor) {
   //{{{ Return the json for all marked tasks
   this.marked_text = function(){
     var nodes = [];
-    var markymark = _.uniq(self.marked());
+    var markymark = self.marked().uniq();
     $(markymark).each(function(key,svgid){
       var node = self.adaptor.description.get_node_by_svg_id(svgid);
       nodes.push($(node).serializePrettyXML());
@@ -107,10 +96,7 @@ function WFAdaptorManifestationBase(adaptor) {
 
     if (typeof(nodes) != "string") { return; }
 
-    nodes = JSON.parse(nodes);
-    $(nodes).each(function(key,str) {
-      nodes[key] = $X(str);
-    });
+    nodes = JSON.parse(nodes).map(str => $X(str));
 
     var check1 = [];
     var check2 = [];
@@ -121,7 +107,8 @@ function WFAdaptorManifestationBase(adaptor) {
       check2.push(value.type);
     });
 
-    if (nodes.length > 0 && _.uniq(check1).length == _.intersection(check1,check2).length) {
+    // all types of the copied nodes are allowed in the group
+    if (nodes.length > 0 && check1.uniq().length == check1.intersection(check2).length) {
       if (myid == localStorage.getItem('marked_from')) {
         $(nodes).each(function(key,node){
           nodes[key] = self.adaptor.description.get_node_by_svg_id($(node).attr('svg-id'));
@@ -188,6 +175,7 @@ function WFAdaptorManifestationBase(adaptor) {
     return icon;
   } //}}}
   var contextMenuHandling = this.contextMenuHandling = function(svgid,e,child,sibling) { //{{{
+    if (self.adaptor.description.get_node_by_svg_id(svgid).length == 0) { return false; }
     if (save['state'] != "ready" && save['state'] != "stopped") { return false; }
 
     var xml_node = self.adaptor.description.get_node_by_svg_id(svgid);
@@ -246,9 +234,7 @@ function WFAdaptorManifestationBase(adaptor) {
         menu['Delete'].push({
           'label': 'Remove Marked Elements',
           'function_call': function(){
-            $(nodes).each(function(key,str) {
-              nodes[key] = $X(str);
-            });
+            nodes = nodes.map(str => $X(str));
             let svgids = [];
             $(nodes).each(function(key,node){
               svgids.push($(node).attr('svg-id'));
@@ -392,15 +378,21 @@ function WFAdaptorManifestationBase(adaptor) {
   this.events.dblclick = function(svgid, e) { // {{{
   } // }}}
   this.events.mouseover = function(svgid, e) { // {{{
-    self.adaptor.illustrator.svg.container.find('.tile[element-id = "' + svgid + '"]').css('display','block');
-    self.adaptor.illustrator.svg.container.find('[element-id = "' + svgid + '"]').addClass('hover');
-    self.adaptor.illustrator.svg.label_container.find('[element-id = "' + svgid + '"]').addClass('hover');
+    let con = e ? $(e.currentTarget).closest('svg') : self.adaptor.illustrator.svg.container; // without event (e.g. from wfadaptor_extended_columns.js): the graph
+    con.find('.tile[element-id = "' + svgid + '"]').css('display','block');
+    con.find('[element-id = "' + svgid + '"]').addClass('hover');
+    if (self.adaptor.illustrator.svg.label_container) {
+      self.adaptor.illustrator.svg.label_container.find('[element-id = "' + svgid + '"]').addClass('hover');
+    }
     return false;
   } // }}}
   this.events.mouseout = function(svgid, e) { // {{{
-    self.adaptor.illustrator.svg.container.find('.tile[element-id = "' + svgid + '"]').css('display','none');
-    self.adaptor.illustrator.svg.container.find('[element-id = "' + svgid + '"]').removeClass('hover');
-    self.adaptor.illustrator.svg.label_container.find('[element-id = "' + svgid + '"]').removeClass('hover');
+    let con = e ? $(e.currentTarget).closest('svg') : self.adaptor.illustrator.svg.container; // without event (e.g. from wfadaptor_extended_columns.js): the graph
+    con.find('.tile[element-id = "' + svgid + '"]').css('display','none');
+    con.find('[element-id = "' + svgid + '"]').removeClass('hover');
+    if (self.adaptor.illustrator.svg.label_container) {
+      self.adaptor.illustrator.svg.label_container.find('[element-id = "' + svgid + '"]').removeClass('hover');
+    }
     return false;
   } // }}}
   this.events.dragstart = function (svgid, e) { //{{{
@@ -553,6 +545,19 @@ function WFAdaptorManifestationBase(adaptor) {
       'mouseover': self.events.mouseover,
       'mouseout': self.events.mouseout
     }//}}}
+  }; /*}}}*/
+  this.elements.empty = { /*{{{*/
+    'type': 'primitive',
+    'illustrator': {//{{{
+      'endnodes': 'this',
+      'noarrow': true, // the arrow passes through: in without arrowhead, out with one
+      'svg': self.adaptor.theme_dir + 'symbols/empty.svg'
+    },//}}}
+    'description': self.adaptor.theme_dir + 'rngs/empty.rng',
+    'permissible_children': function(node,mode) { //{{{
+      return [];
+    }, //}}}
+    'adaptor': {} // not clickable
   }; /*}}}*/
   this.elements.stop = { /*{{{*/
     'type': 'primitive',
@@ -1679,6 +1684,7 @@ function WFAdaptorManifestationBase(adaptor) {
       'border': 'visual',
       'wide': true,
       'closing_symbol': 'event_end',
+      'implied': { 'type': 'event_start', 'x': 1 }, // the icon also draws the start circle, one cell to the right
       'svg': self.adaptor.theme_dir + 'symbols/parallel_branch_event.svg'
     }//}}}
   };  /*}}}*/

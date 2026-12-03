@@ -11,8 +11,7 @@ import { fixUtf8MojibakeIfPresent } from '../text/utf8Mojibake.js';
 export class LogParser {
     
     // YAML-specific constants
-    static BLOCK_SCALARS = ['|', '|-', '|+'];
-    static NULL_VALUES = ['null', '__NOTSPECIFIED__'];
+    static NULL_VALUES = ['~', 'null', 'Null', 'NULL', '__NOTSPECIFIED__'];
 
     // ============================================
     // XML PARSING METHODS
@@ -162,7 +161,7 @@ export class LogParser {
             throw new Error('LogParser: Invalid YAML content - must be a non-empty string');
         }
 
-        yamlContent = fixUtf8MojibakeIfPresent(yamlContent);
+        yamlContent = fixUtf8MojibakeIfPresent(yamlContent).replace(/\r\n?/g, '\n');
 
         return yamlContent
             .split(/^---$/m)
@@ -184,288 +183,375 @@ export class LogParser {
     }
 
     /**
-     * Parse single YAML document
+     * Parse a single YAML document into nested objects.
+     * Supports the subset emitted by CPEE: indentation-based mappings and sequences,
+     * block scalars (| and > with chomping indicators), single/double-quoted and
+     * multi-line plain scalars.
      * @param {string} yamlDoc - Single YAML document content
      * @returns {Object} Parsed object
      */
     static parseYAMLSingleDocument(yamlDoc) {
-        const lines = yamlDoc.split('\n');
-        const result = {};
-        let currentSection = null;
-        let multiLineState = null; // { key, content, inProgress, type }
-        
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            const trimmed = line.trim();
-            
-            if (!trimmed) {
-                // For flow scalars, empty lines might be significant - add space
-                if (multiLineState?.inProgress && multiLineState.type === 'flow') {
-                    multiLineState.content += ' ';
-                }
-                continue;
-            }
-            
-            // Handle multi-line strings (block scalars)
-            if (multiLineState?.inProgress && multiLineState.type === 'block') {
-                if (this.isNewKeyLine(line, trimmed) || i === lines.length - 1) {
-                    this.finalizeMultiLineString(result, currentSection, multiLineState);
-                    multiLineState = null;
-                    
-                    if (i === lines.length - 1) {
-                        break;
-                    }
-                } else {
-                    this.addToMultiLineContent(multiLineState, line, trimmed);
-                    continue;
-                }
-            }
-            
-            // Handle flow scalars (double-quoted strings spanning multiple lines)
-            if (multiLineState?.inProgress && multiLineState.type === 'flow') {
-                // Check if this line contains an unescaped closing quote
-                const closingQuoteIndex = this.findUnescapedQuote(trimmed);
-                if (closingQuoteIndex !== -1) {
-                    // Found closing quote - add content up to the quote and finalize
-                    multiLineState.content += ' ' + trimmed.substring(0, closingQuoteIndex);
-                    const target = currentSection || result;
-                    // Process escape sequences in the flow scalar
-                    target[multiLineState.key] = this.processFlowScalarEscapes(multiLineState.content);
-                    multiLineState = null;
-                } else {
-                    // No closing quote yet - append this line (with space for line folding)
-                    multiLineState.content += ' ' + trimmed;
-                }
-                continue;
-            }
-            
-            const { key, value } = this.parseKeyValue(trimmed);
-            if (!key) {
-                continue;
-            }
-            
-            // Handle top-level sections
-            if (!line.startsWith('  ') && (!value || value === '')) {
-                currentSection = {};
-                result[key] = currentSection;
-                continue;
-            }
-            
-            const target = currentSection || result;
-            
-            // Handle block scalars
-            if (this.BLOCK_SCALARS.includes(value)) {
-                multiLineState = { key, content: '', inProgress: true, type: 'block' };
-                continue;
-            }
-            
-            // Handle flow scalars (double-quoted strings that might span multiple lines)
-            if (value.startsWith('"') && !this.hasUnescapedClosingQuote(value)) {
-                // Opening quote without unescaped closing quote - this is a multi-line flow scalar
-                multiLineState = { 
-                    key, 
-                    content: value.substring(1), // Remove opening quote
-                    inProgress: true, 
-                    type: 'flow' 
-                };
-                continue;
-            }
-            
-            // Handle array items
-            if (trimmed.startsWith('- ')) {
-                this.handleArrayItem(target, trimmed.substring(2).trim());
-                continue;
-            }
-            
-            // Handle regular key-value pairs
-            target[key] = this.parseValue(value);
-        }
-        
-        // Finalize any remaining multi-line string
-        if (multiLineState?.inProgress) {
-            if (multiLineState.type === 'flow') {
-                // Unclosed flow scalar - store what we have
-                const target = currentSection || result;
-                target[multiLineState.key] = this.processFlowScalarEscapes(multiLineState.content);
-            } else {
-                this.finalizeMultiLineString(result, currentSection, multiLineState);
-            }
-        }
-        
-        return result;
-    }
-    
-    /**
-     * Process escape sequences in YAML flow scalars (double-quoted strings)
-     * @param {string} content - Content with escape sequences
-     * @returns {string} Content with escape sequences resolved
-     */
-    static processFlowScalarEscapes(content) {
-        if (!content) {
-            return content;
-        }
-        
-        // YAML double-quoted string escape sequences
-        return content
-            .replace(/\\n/g, '\n')      // Newline
-            .replace(/\\t/g, '\t')      // Tab
-            .replace(/\\r/g, '\r')      // Carriage return
-            .replace(/\\\\/g, '\\')     // Backslash
-            .replace(/\\"/g, '"')       // Double quote
-            .replace(/\\'/g, "'")       // Single quote (though not standard in YAML double-quoted)
-            .replace(/\\ /g, ' ')       // Escaped space
-            .replace(/\\0/g, '\0')      // Null
-            .replace(/\\a/g, '\x07')    // Bell
-            .replace(/\\b/g, '\b')      // Backspace
-            .replace(/\\f/g, '\f')      // Form feed
-            .replace(/\\v/g, '\v')      // Vertical tab
-            .replace(/\\e/g, '\x1B')    // Escape
-            .replace(/\\_/g, '\xA0')    // Non-breaking space
-            .replace(/\\N/g, '\x85')    // Next line
-            .replace(/\\L/g, '\u2028')  // Line separator
-            .replace(/\\P/g, '\u2029')  // Paragraph separator
-            .trim();
+        const lines = yamlDoc.replace(/\r\n?/g, '\n').split('\n');
+        const documentEnd = lines.findIndex(line => line.trimEnd() === '...');
+        const state = { lines: documentEnd === -1 ? lines : lines.slice(0, documentEnd), index: 0 };
+
+        const node = this.parseYAMLNode(state, 0);
+        return node && typeof node === 'object' && !Array.isArray(node) ? node : {};
     }
 
     // ============================================
     // YAML HELPER METHODS
     // ============================================
 
+    static getIndent(line) {
+        return line.length - line.trimStart().length;
+    }
+
+    static isIgnorableLine(line) {
+        const trimmed = line.trim();
+        return trimmed === '' || trimmed.startsWith('#');
+    }
+
+    static isSequenceItem(trimmed) {
+        return trimmed === '-' || trimmed.startsWith('- ');
+    }
+
     /**
-     * Find the index of an unescaped double quote in a string
-     * Escaped quotes (preceded by odd number of backslashes) are ignored
-     * @param {string} str - String to search
-     * @returns {number} Index of unescaped quote, or -1 if not found
+     * Advance past blank and comment lines; returns the next content line or null.
      */
-    static findUnescapedQuote(str) {
-        let i = 0;
-        while (i < str.length) {
-            if (str[i] === '"') {
-                // Count preceding backslashes
-                let backslashCount = 0;
-                let j = i - 1;
-                while (j >= 0 && str[j] === '\\') {
-                    backslashCount++;
-                    j--;
+    static peekContentLine(state) {
+        while (state.index < state.lines.length && this.isIgnorableLine(state.lines[state.index])) {
+            state.index++;
+        }
+        return state.index < state.lines.length ? state.lines[state.index] : null;
+    }
+
+    /**
+     * Parse the mapping or sequence starting at the next content line,
+     * provided it is indented at least minIndent.
+     */
+    static parseYAMLNode(state, minIndent) {
+        const line = this.peekContentLine(state);
+        if (line === null) {
+            return null;
+        }
+        const indent = this.getIndent(line);
+        if (indent < minIndent) {
+            return null;
+        }
+        return this.isSequenceItem(line.trim())
+            ? this.parseYAMLSequence(state, indent)
+            : this.parseYAMLMapping(state, indent);
+    }
+
+    static parseYAMLMapping(state, indent) {
+        const mapping = {};
+
+        for (let line = this.peekContentLine(state); line !== null; line = this.peekContentLine(state)) {
+            const lineIndent = this.getIndent(line);
+            const trimmed = line.trim();
+            if (lineIndent < indent || (lineIndent === indent && this.isSequenceItem(trimmed))) {
+                break;
+            }
+
+            state.index++;
+            const separator = lineIndent === indent ? this.findMappingSeparator(trimmed) : -1;
+            if (separator === -1) {
+                continue;
+            }
+
+            const key = this.parseYAMLKey(trimmed.substring(0, separator));
+            const rest = trimmed.substring(separator + 1).trim();
+            mapping[key] = this.parseYAMLValue(state, rest, indent);
+        }
+
+        return mapping;
+    }
+
+    static parseYAMLSequence(state, indent) {
+        const sequence = [];
+
+        for (let line = this.peekContentLine(state); line !== null; line = this.peekContentLine(state)) {
+            const trimmed = line.trim();
+            if (this.getIndent(line) !== indent || !this.isSequenceItem(trimmed)) {
+                break;
+            }
+
+            const rest = trimmed.substring(1).trim();
+            if (rest === '') {
+                state.index++;
+                sequence.push(this.parseYAMLNode(state, indent + 1));
+            } else if (this.isSequenceItem(rest) || (this.findMappingSeparator(rest) !== -1 && !/^["']/.test(rest))) {
+                // "- key: value" / "- - item" start a nested node indented at the position of rest
+                const itemIndent = indent + trimmed.indexOf(rest);
+                state.lines[state.index] = ' '.repeat(itemIndent) + rest;
+                sequence.push(this.parseYAMLNode(state, itemIndent));
+            } else {
+                state.index++;
+                sequence.push(this.parseYAMLValue(state, rest, indent));
+            }
+        }
+
+        return sequence;
+    }
+
+    /**
+     * Parse the value following "key:" (rest of the line plus any continuation lines).
+     * @param {Object} state - Parser state; index points to the line after the key
+     * @param {string} rest - Text after the colon on the key line
+     * @param {number} indent - Indentation of the key line
+     */
+    static parseYAMLValue(state, rest, indent) {
+        if (rest === '' || rest.startsWith('#')) {
+            const next = this.peekContentLine(state);
+            if (next !== null && this.getIndent(next) === indent && this.isSequenceItem(next.trim())) {
+                return this.parseYAMLSequence(state, indent);
+            }
+            return this.parseYAMLNode(state, indent + 1);
+        }
+        if (/^[|>][0-9+-]*(\s+#.*)?$/.test(rest)) {
+            return this.parseBlockScalar(state, rest, indent);
+        }
+        if (rest.startsWith('"') || rest.startsWith("'")) {
+            return this.parseQuotedScalar(state, rest);
+        }
+        return this.parsePlainScalar(state, rest, indent);
+    }
+
+    /**
+     * Find the colon separating key and value (": " or a trailing ":"), skipping quoted keys.
+     * @returns {number} Index of the separator colon, or -1 if the line is not a mapping entry
+     */
+    static findMappingSeparator(trimmed) {
+        let start = 0;
+        if (trimmed.startsWith('"') || trimmed.startsWith("'")) {
+            const closing = trimmed.indexOf(trimmed[0], 1);
+            if (closing === -1) {
+                return -1;
+            }
+            start = closing + 1;
+        }
+        const inline = trimmed.indexOf(': ', start);
+        if (inline !== -1) {
+            return inline;
+        }
+        return trimmed.endsWith(':') && trimmed.length > 1 ? trimmed.length - 1 : -1;
+    }
+
+    static parseYAMLKey(rawKey) {
+        const key = rawKey.trim();
+        if ((key.startsWith('"') && key.endsWith('"')) || (key.startsWith("'") && key.endsWith("'"))) {
+            return key.slice(1, -1);
+        }
+        return key;
+    }
+
+    /**
+     * Parse a literal (|) or folded (>) block scalar with optional chomping/indentation indicators.
+     */
+    static parseBlockScalar(state, header, parentIndent) {
+        const indicators = header.split(/\s/)[0];
+        const folded = indicators[0] === '>';
+        const chomping = indicators.includes('-') ? 'strip' : indicators.includes('+') ? 'keep' : 'clip';
+        const explicitIndent = indicators.match(/[1-9]/);
+        let contentIndent = explicitIndent ? parentIndent + Number(explicitIndent[0]) : null;
+
+        const contentLines = [];
+        while (state.index < state.lines.length) {
+            const line = state.lines[state.index];
+            if (line.trim() === '') {
+                contentLines.push(contentIndent !== null && line.length > contentIndent ? line.substring(contentIndent) : '');
+                state.index++;
+                continue;
+            }
+            const lineIndent = this.getIndent(line);
+            if (contentIndent === null) {
+                if (lineIndent <= parentIndent) {
+                    break;
                 }
-                // Quote is escaped if preceded by odd number of backslashes
-                // e.g., \" is escaped, \\" is not (backslash is escaped, quote is not)
-                if (backslashCount % 2 === 0) {
+                contentIndent = lineIndent;
+            }
+            if (lineIndent < contentIndent) {
+                break;
+            }
+            contentLines.push(line.substring(contentIndent));
+            state.index++;
+        }
+
+        let trailingBlankLines = 0;
+        while (contentLines.length > 0 && contentLines[contentLines.length - 1] === '') {
+            contentLines.pop();
+            trailingBlankLines++;
+        }
+
+        const body = folded ? this.foldBlockLines(contentLines) : contentLines.join('\n');
+        if (chomping === 'strip' || body === '') {
+            return body;
+        }
+        return chomping === 'keep' ? body + '\n'.repeat(trailingBlankLines + 1) : body + '\n';
+    }
+
+    static foldBlockLines(contentLines) {
+        let result = '';
+        contentLines.forEach((line, i) => {
+            if (i === 0) {
+                result = line;
+                return;
+            }
+            const previous = contentLines[i - 1];
+            const isMoreIndented = /^\s/.test(line) || /^\s/.test(previous);
+            if (line === '' || previous === '' || isMoreIndented) {
+                result += '\n' + line;
+            } else {
+                result += ' ' + line;
+            }
+        });
+        return result;
+    }
+
+    /**
+     * Parse a single- or double-quoted scalar that may span multiple lines.
+     */
+    static parseQuotedScalar(state, rest) {
+        const quote = rest[0];
+        const segments = [];
+        let text = rest.substring(1);
+
+        for (;;) {
+            const closing = this.findClosingQuote(text, quote);
+            if (closing !== -1) {
+                segments.push(text.substring(0, closing));
+                break;
+            }
+            segments.push(text);
+            if (state.index >= state.lines.length) {
+                break;
+            }
+            text = state.lines[state.index++].trim();
+        }
+
+        const joined = this.foldQuotedSegments(segments, quote === '"');
+        return quote === '"' ? this.decodeDoubleQuotedEscapes(joined) : joined.replace(/''/g, "'");
+    }
+
+    static findClosingQuote(text, quote) {
+        for (let i = 0; i < text.length; i++) {
+            if (quote === '"' && text[i] === '\\') {
+                i++;
+            } else if (text[i] === quote) {
+                if (quote === "'" && text[i + 1] === "'") {
+                    i++;
+                } else {
                     return i;
                 }
             }
-            i++;
         }
         return -1;
     }
 
     /**
-     * Check if a string starting with " has an unescaped closing quote
-     * @param {string} value - String value that starts with "
-     * @returns {boolean} True if there's an unescaped closing quote after position 0
+     * Join the lines of a quoted scalar: a single line break folds into a space,
+     * blank lines become newlines, and a trailing backslash (double-quoted) joins directly.
      */
-    static hasUnescapedClosingQuote(value) {
-        if (!value || value.length < 2 || !value.startsWith('"')) {
-            return false;
-        }
-        // Search for closing quote starting after the opening quote
-        const closingIndex = this.findUnescapedQuote(value.substring(1));
-        return closingIndex !== -1;
-    }
+    static foldQuotedSegments(segments, allowEscapedBreaks) {
+        let result = '';
+        let pendingNewlines = 0;
+        let joinDirectly = false;
 
-    /**
-     * Check if line represents a new key (not part of multi-line content)
-     */
-    static isNewKeyLine(line, trimmed) {
-        return !line.startsWith('  ') && trimmed.includes(':') && !trimmed.startsWith('#');
-    }
-    
-    /**
-     * Add content to multi-line string, filtering timestamps
-     */
-    static addToMultiLineContent(multiLineState, line, trimmed) {
-        if (!trimmed.startsWith('time:timestamp:')) {
-            multiLineState.content += line + '\n';
-        }
-    }
-    
-    /**
-     * Finalize multi-line string and add to target object
-     */
-    static finalizeMultiLineString(result, currentSection, multiLineState) {
-        const target = currentSection || result;
-        target[multiLineState.key] = multiLineState.content.trim();
-    }
-    
-    /**
-     * Parse key:value from trimmed line
-     */
-    static parseKeyValue(trimmed) {
-        let colonIndex = trimmed.indexOf(': ');
-        if (colonIndex === -1) {
-            colonIndex = trimmed.lastIndexOf(':');
-            if (colonIndex === -1) {
-                return { key: null, value: null };
+        segments.forEach((segment, i) => {
+            const isFirst = i === 0;
+            const isLast = i === segments.length - 1;
+            let text = isFirst ? segment : segment.trimStart();
+
+            if (!isFirst && !isLast && text === '') {
+                pendingNewlines++;
+                return;
             }
-        }
-        
-        return {
-            key: trimmed.substring(0, colonIndex).trim(),
-            value: trimmed.substring(colonIndex + 1).trim()
-        };
+            if (!isLast) {
+                text = text.replace(/[ \t]+$/, '');
+            }
+            if (!isFirst) {
+                if (!joinDirectly) {
+                    result += pendingNewlines > 0 ? '\n'.repeat(pendingNewlines) : ' ';
+                }
+                pendingNewlines = 0;
+            }
+
+            joinDirectly = false;
+            if (allowEscapedBreaks && !isLast && /(^|[^\\])(\\\\)*\\$/.test(text)) {
+                text = text.slice(0, -1);
+                joinDirectly = true;
+            }
+            result += text;
+        });
+
+        return result;
     }
-    
-    /**
-     * Handle array item parsing
-     */
-    static handleArrayItem(target, arrayValue) {
-        // Ensure target.data is an array - if it exists but isn't an array, convert/overwrite it
-        if (!target.data || !Array.isArray(target.data)) {
-            target.data = [];
-        }
-        
-        const colonIndex = arrayValue.indexOf(': ') !== -1 
-            ? arrayValue.indexOf(': ') 
-            : arrayValue.lastIndexOf(':');
-        
-        if (colonIndex > 0) {
-            const itemKey = arrayValue.substring(0, colonIndex).trim();
-            const itemValue = arrayValue.substring(colonIndex + 1).trim();
-            target.data.push({ [itemKey]: this.parseValue(itemValue) });
-        } else {
-            target.data.push(this.parseValue(arrayValue));
-        }
+
+    static decodeDoubleQuotedEscapes(text) {
+        const simpleEscapes = {
+            '0': '\0', 'a': '\x07', 'b': '\b', 't': '\t', '\t': '\t', 'n': '\n', 'v': '\v',
+            'f': '\f', 'r': '\r', 'e': '\x1B', ' ': ' ', '"': '"', '/': '/', '\\': '\\',
+            'N': '\x85', '_': '\xA0', 'L': '\u2028', 'P': '\u2029'
+        };
+        return text.replace(/\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)/g, (match, escape) => {
+            if (escape.length > 1) {
+                return String.fromCodePoint(parseInt(escape.substring(1), 16));
+            }
+            return simpleEscapes[escape] ?? escape;
+        });
     }
 
     /**
-     * Parse individual values with type conversion
-     * @param {string} value - String value to parse
-     * @returns {any} Parsed value with appropriate type
+     * Parse a plain (unquoted) scalar, folding continuation lines indented deeper than the key.
      */
-    static parseValue(value) {
-        if (!value || this.NULL_VALUES.includes(value)) {
+    static parsePlainScalar(state, rest, indent) {
+        let text = rest.replace(/\s+#.*$/, '');
+        let pendingNewlines = 0;
+
+        while (state.index < state.lines.length) {
+            const line = state.lines[state.index];
+            if (line.trim() === '') {
+                pendingNewlines++;
+                state.index++;
+                continue;
+            }
+            if (this.getIndent(line) <= indent || line.trim().startsWith('#')) {
+                break;
+            }
+            text += pendingNewlines > 0 ? '\n'.repeat(pendingNewlines) : ' ';
+            text += line.trim().replace(/\s+#.*$/, '');
+            pendingNewlines = 0;
+            state.index++;
+        }
+
+        return this.resolvePlainScalar(text);
+    }
+
+    /**
+     * Resolve null, boolean, numeric and JSON-compatible flow collection plain scalars;
+     * everything else stays a string.
+     */
+    static resolvePlainScalar(value) {
+        if (this.NULL_VALUES.includes(value)) {
             return null;
         }
-        
+        if (/^(\[.*\]|\{.*\})$/s.test(value)) {
+            try {
+                return JSON.parse(value);
+            } catch {
+                return value;
+            }
+        }
         if (value === 'true') {
             return true;
         }
         if (value === 'false') {
             return false;
         }
-        
-        // Remove quotes
-        if ((value.startsWith("'") && value.endsWith("'")) || 
-            (value.startsWith('"') && value.endsWith('"'))) {
-            return value.slice(1, -1);
+        if (/^[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?$/.test(value)) {
+            return Number(value);
         }
-        
-        // Try to parse as number
-        const num = Number(value);
-        if (!isNaN(num) && isFinite(num)) {
-            return num;
-        }
-        
         return value;
     }
 }

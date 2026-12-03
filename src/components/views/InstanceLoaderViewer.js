@@ -219,15 +219,9 @@ export class InstanceLoaderViewer {
             });
         }
 
-        const loadGen2Button = this.getElement('loadGeneration2Instances');
-        if (loadGen2Button) {
-            loadGen2Button.addEventListener('click', () => this.loadGenerationInstances('generation2'));
-        }
-
-        const loadGen1Button = this.getElement('loadGeneration1Instances');
-        if (loadGen1Button) {
-            loadGen1Button.addEventListener('click', () => this.loadGenerationInstances('generation1'));
-        }
+        document.querySelectorAll('.generation-filter-btn[data-generation]').forEach((button) => {
+            button.addEventListener('click', () => this.loadGenerationInstances(button.dataset.generation));
+        });
 
         this.setupKnownInstancesFilter();
 
@@ -244,7 +238,7 @@ export class InstanceLoaderViewer {
      * Show the known-instances list pre-filtered to a single generation.
      * Reuses loadAllCPEEInstances (which populates from configManager) then
      * immediately applies a generation filter so only that generation is visible.
-     * @param {string} generation - e.g. 'generation1' or 'generation2'
+     * @param {string} generation - e.g. 'generation1', 'generation2' or 'generation3'
      */
     async loadGenerationInstances(generation) {
         // Build the full list first (so filters + error counts work)
@@ -593,7 +587,7 @@ export class InstanceLoaderViewer {
                 processNumber,
                 uuid: null,
                 error: error.message,
-                isNotFound: true
+                isNotFound: error.isNotFound === true
             };
         }
     }
@@ -631,11 +625,6 @@ export class InstanceLoaderViewer {
         let rateLimitedCount = 0;
         let isRateLimited = false;
         
-        // Track consecutive 404 errors for early abort
-        let consecutive404Count = 0;
-        const MAX_CONSECUTIVE_404 = 10;
-        let scanAborted = false;
-        
         // Helper function to check if error is rate limit
         const isRateLimitError = (error) => {
             const errorMessage = error?.message || String(error);
@@ -655,62 +644,28 @@ export class InstanceLoaderViewer {
             }
         };
         
-        // Process instances with concurrency limit
+        /**
+         * Check one instance and record the outcome.
+         * @returns {Promise<boolean>} True if the instance does not exist (404)
+         */
         const processInstance = async (processNumber) => {
-            // Check if scan was aborted
-            if (scanAborted) {
-                return;
-            }
-            
             try {
                 const result = await this.checkInstanceForSteps(processNumber);
                 
-                if (result && result.hasSteps && result.uuid) {
+                if (result.hasSteps && result.uuid) {
                     // Immediately append to the list as soon as found
                     foundCount++;
-                    consecutive404Count = 0; // Reset consecutive 404 counter on success
                     this.appendInstanceToList(result, instanceList);
-                } else if (result && result.error) {
-                    // Check if it's a 404 (process doesn't exist)
-                    if (result.isNotFound) {
-                        consecutive404Count++;
-                        
-                        // Check if we've hit the consecutive 404 limit
-                        if (consecutive404Count >= MAX_CONSECUTIVE_404) {
-                            scanAborted = true;
-                        }
-                        return;
-                    }
-                    
-                    // Non-404 error, reset consecutive counter
-                    consecutive404Count = 0;
-                    
-                    // Check if it's a rate limit error
-                    if (isRateLimitError({ message: result.error })) {
-                        rateLimitedCount++;
-                        isRateLimited = true;
-                        return;
-                    }
-                } else {
-                    // No steps found but request succeeded, reset counter
-                    consecutive404Count = 0;
+                } else if (result.isNotFound) {
+                    return true;
+                } else if (result.error && isRateLimitError({ message: result.error })) {
+                    rateLimitedCount++;
+                    isRateLimited = true;
                 }
             } catch (error) {
-                // Check if it's a 404 (process doesn't exist)
-                const isNotFound = error.status === 404 || error.isNotFound || (error.message && error.message.includes('404'));
-                if (isNotFound) {
-                    consecutive404Count++;
-                    
-                    // Check if we've hit the consecutive 404 limit
-                    if (consecutive404Count >= MAX_CONSECUTIVE_404) {
-                        scanAborted = true;
-                    }
-                    return;
+                if (error.isNotFound) {
+                    return true;
                 }
-                
-                // Non-404 error, reset consecutive counter
-                consecutive404Count = 0;
-                
                 if (isRateLimitError(error)) {
                     rateLimitedCount++;
                     isRateLimited = true;
@@ -719,46 +674,38 @@ export class InstanceLoaderViewer {
                 completedCount++;
                 updateProgress();
             }
+            return false;
         };
         
-        // Process instances in batches with concurrency limit
-        const processBatch = async (batch) => {
-            // If rate limited, add delay between batches
-            if (isRateLimited && rateLimitedCount > 0) {
-                const delay = Math.min(10000 * rateLimitedCount, 60000); // 10s per error, max 60s delay
-                if (scanButton) {
-                    scanButton.textContent = `Rate limited (429). Waiting ${delay/1000}s... (${completedCount}/${instancesToCheck.length})`;
-                }
-                await new Promise(resolve => setTimeout(resolve, delay));
-                // Reset rate limit flag after delay
-                isRateLimited = false;
-                rateLimitedCount = 0;
+        const waitForRateLimit = async () => {
+            if (!isRateLimited || rateLimitedCount === 0) {
+                return;
             }
-            
-            // Process batch in parallel
-            await Promise.all(batch.map(processNumber => processInstance(processNumber)));
-            
-            // Delay between batches to prevent overwhelming the server
-            const interRequestDelay = configManager.get('network.interRequestDelay', 500);
-            if (interRequestDelay > 0) {
-                await new Promise(resolve => setTimeout(resolve, interRequestDelay));
+            const delay = Math.min(10000 * rateLimitedCount, 60000); // 10s per error, max 60s delay
+            isRateLimited = false;
+            rateLimitedCount = 0;
+            if (scanButton) {
+                scanButton.textContent = `Rate limited (429). Waiting ${delay/1000}s... (${completedCount}/${instancesToCheck.length})`;
+            }
+            await new Promise(resolve => setTimeout(resolve, delay));
+        };
+        
+        // Worker pool: each worker takes the next instance as soon as it is free.
+        // Instances that do not exist (404) are skipped without the inter-request delay.
+        const interRequestDelay = configManager.get('network.interRequestDelay', 500);
+        let nextIndex = 0;
+        const worker = async () => {
+            while (nextIndex < instancesToCheck.length) {
+                await waitForRateLimit();
+                const processNumber = instancesToCheck[nextIndex++];
+                const notFound = await processInstance(processNumber);
+                if (!notFound && interRequestDelay > 0) {
+                    await new Promise(resolve => setTimeout(resolve, interRequestDelay));
+                }
             }
         };
         
-        // Split instances into batches based on concurrency limit
-        try {
-            for (let i = 0; i < instancesToCheck.length; i += concurrency) {
-                // Check if scan was aborted
-                if (scanAborted) {
-                    break;
-                }
-                
-                const batch = instancesToCheck.slice(i, i + concurrency);
-                await processBatch(batch);
-            }
-        } catch (error) {
-            // Silently handle errors during scan
-        }
+        await Promise.all(Array.from({ length: Math.min(concurrency, instancesToCheck.length) }, worker));
         
         // Finish scanning
         if (scanButton) {
@@ -844,7 +791,7 @@ export class InstanceLoaderViewer {
      * @returns {Promise<Array<{processNumber: number|string, generation: string}>>}
      */
     async resolveKnownInstanceEntries(generation = null) {
-        const generationOrder = ['generation2', 'generation1'];
+        const generationOrder = ['generation3', 'generation2', 'generation1'];
         const generations = generation
             ? [generation]
             : generationOrder.filter((gen) => configManager.get(`ui.instances.${gen}`));
@@ -998,7 +945,7 @@ export class InstanceLoaderViewer {
                 const raw = await response.json();
                 // Support both flat and generation-nested formats.
                 // Flatten nested structure into a single lookup for the filter UI.
-                const isNested = raw.generation1 !== undefined || raw.generation2 !== undefined;
+                const isNested = Object.keys(raw).some((key) => /^generation\d+$/.test(key));
                 if (isNested) {
                     this.errorCountsData = {};
                     for (const entries of Object.values(raw)) {

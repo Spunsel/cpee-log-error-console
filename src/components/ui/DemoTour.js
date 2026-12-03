@@ -72,8 +72,9 @@ const STEPS = [
     target: '.load-all-instances-section',
     title: '3 — Archived and Registered Instances',
     body: `Click <strong>Show ALL Instances</strong> to load all instances from the pre-configured list.
-           It contains <strong>archived</strong> instances (Generation 1) and
-           <strong>cached, current</strong> instances (Generation 2).`,
+           It contains <strong>archived</strong> instances (Generation 1),
+           <strong>cached</strong> instances (Generation 2) and
+           <strong>current</strong> instances in the new log format (Generation 3).`,
     position: 'bottom', padding: 8,
     userClick: true,
     clickSel: '#load-all-instances',
@@ -171,8 +172,9 @@ const STEPS = [
   {
     target: '#metadata-display',
     title: '8 — Instance Metadata',
-    body: `Shows the <strong>Change UUID</strong> of the current step (unique identifier that groups all events of one modification step together) and the
-           <strong>LLM model</strong> used for that step.`,
+    body: `Left: the <strong>Interaction UUID</strong> of the current step (unique identifier that groups all events of one modification step together) and the
+           <strong>LLM model</strong> used for that step. Right: the <strong>token usage</strong> (input/output) of the intent analysis and of the model generation.
+           The <strong>change summary</strong> of the step is shown in the box below the step navigation.`,
     position: 'bottom', padding: 8,
   },
 

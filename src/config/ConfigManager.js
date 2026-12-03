@@ -94,6 +94,14 @@ export class ConfigManager {
             },
             instances: {
                 // Per-generation process numbers sourced from uuid-mapping.json
+                generation3: [
+                    20222, 11733, 11730, 11333, 11300, 11297, 11289, 11288, 11281, 11238,
+                    11218, 11187, 11178, 11160, 11127, 11126, 11110, 11109, 11108, 11107,
+                    11105, 11104, 11103, 11076, 11064, 11057, 11012, 11008, 11006, 10994,
+                    10957, 10955, 10949, 10947, 10887, 10847, 10829, 10806, 10459, 5208,
+                    4262, 4252, 4251, 4250, 1772, 1768, 1767, 1766, 1765, 1764,
+                    1729, 1727, 1718, 1715, 1712, 1665
+                ],
                 generation1: [
                     142586, 142585, 142583, 142576, 142573, 142572, 142526, 142525, 142524, 142522,
                     142521, 141997, 141996, 141994, 141992, 141462, 141461, 141460, 141401, 141384,
@@ -268,7 +276,7 @@ export class ConfigManager {
                 ],
                 // Combined list for backward compatibility (all generations merged)
                 get processNumbers() {
-                    return [...this.generation2, ...this.generation1];
+                    return [...this.generation3, ...this.generation2, ...this.generation1];
                 }
             }
         };
@@ -436,9 +444,9 @@ export class ConfigManager {
                 // Theme resources loaded from cpee.org - CORS proxy handles rngs/*.rng and symbols/*.svg
                 themeBaseUrl: 'https://cpee.org/flow/themes',
                 themePath: 'https://cpee.org/flow/themes/presetaltid/theme.js',
-                cssPath: 'https://cpee.org/flow/css/wfadaptor.css',
+                cssPath: 'https://cpee.org/js_libs/wfadaptor.css',
                 baseThemePath: 'https://cpee.org/flow/themes/base.js',
-                wfadaptorPath: 'https://cpee.org/flow/js/wfadaptor.js'
+                wfadaptorPath: 'https://cpee.org/js_libs/wfadaptor.js'
             },
             rendering: {
                 minHeight: '100px',
@@ -486,8 +494,6 @@ export class ConfigManager {
                 scanEndInput: 'scan-end-input',
                 scanInstances: 'scan-instances',
                 loadAllInstances: 'load-all-instances',
-                loadGeneration1Instances: 'load-generation1-instances',
-                loadGeneration2Instances: 'load-generation2-instances',
                 loadAllKnownInstances: 'load-all-known-instances',
                 instanceListContainer: 'instance-list-container',
                 instanceList: 'instance-list',

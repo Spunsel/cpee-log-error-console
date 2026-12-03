@@ -104,8 +104,7 @@ export class LogContentRenderer {
                 rawContent = step.getInputCpeeTreeRaw();
                 if (rawContent && rawContent.getContent) {
                     renderer = () => this.renderLogCPEETree(
-                        rawContent.getRawExposition ? rawContent.getRawExposition() : rawContent.getContent(),
-                        { type: 'input' }
+                        rawContent.getRawExposition ? rawContent.getRawExposition() : rawContent.getContent()
                     );
                 }
                 break;
@@ -113,8 +112,7 @@ export class LogContentRenderer {
                 rawContent = step.getInputMermaidRaw();
                 if (rawContent) {
                     renderer = () => this.renderLogMermaid(
-                        rawContent.getRawExposition ? rawContent.getRawExposition() : rawContent.getContent(),
-                        { type: 'input' }
+                        rawContent.getRawExposition ? rawContent.getRawExposition() : rawContent.getContent()
                     );
                 }
                 break;
@@ -122,8 +120,7 @@ export class LogContentRenderer {
                 rawContent = step.getOutputMermaidRaw();
                 if (rawContent) {
                     renderer = () => this.renderLogMermaid(
-                        rawContent.getRawExposition ? rawContent.getRawExposition() : rawContent.getContent(),
-                        { type: 'output' }
+                        rawContent.getRawExposition ? rawContent.getRawExposition() : rawContent.getContent()
                     );
                 }
                 break;
@@ -131,8 +128,7 @@ export class LogContentRenderer {
                 rawContent = step.getOutputCpeeTreeRaw();
                 if (rawContent && rawContent.getContent) {
                     renderer = () => this.renderLogCPEETree(
-                        rawContent.getRawExposition ? rawContent.getRawExposition() : rawContent.getContent(),
-                        { type: 'output' }
+                        rawContent.getRawExposition ? rawContent.getRawExposition() : rawContent.getContent()
                     );
                 }
                 break;
@@ -296,18 +292,17 @@ export class LogContentRenderer {
 
     /**
      * Render log Mermaid content with minimal processing.
-     * Only removes comments, markdown markers, and fixes indentation.
+     * Only removes markdown markers and fixes indentation.
      */
-    renderLogMermaid(mermaidText, options = {}) {
+    renderLogMermaid(mermaidText) {
         const container = this.domRegistry.createElement('div', {
             className: 'raw-content-container mermaid-log'
         });
 
-        const type = options.type || 'output';
         let processedText = mermaidText || '';
 
         try {
-            processedText = this.contentProcessingService.processMermaidForLogView(processedText, type);
+            processedText = this.contentProcessingService.processMermaidForLogView(processedText);
         } catch (error) {
             console.warn('Failed to clean log Mermaid content, using raw text:', error);
             processedText = mermaidText || '';
@@ -369,18 +364,17 @@ export class LogContentRenderer {
 
     /**
      * Render log CPEE XML content as plain text with preprocessing line markers.
-     * Strips log exposition wrappers (comments, XML declaration) but keeps un-preprocessed XML.
+     * Formats the logged XML but keeps it un-preprocessed.
      */
-    renderLogCPEETree(xmlText, options = {}) {
+    renderLogCPEETree(xmlText) {
         const container = this.domRegistry.createElement('div', {
             className: 'raw-content-container cpee-log'
         });
 
-        const type = options.type || 'output';
         let processedText = xmlText || '';
 
         try {
-            processedText = this.contentProcessingService.processCPEETreeContent(processedText, type);
+            processedText = this.contentProcessingService.processCPEETreeContent(processedText);
         } catch (error) {
             console.warn('Failed to clean log CPEE content, using raw text:', error);
             processedText = xmlText || '';

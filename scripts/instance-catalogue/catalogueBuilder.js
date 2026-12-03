@@ -18,7 +18,7 @@ function countExpositionEventLines(logFilePath) {
         let totalExpositionLines = 0;
         
         for (const doc of documents) {
-            if (doc.includes('cpee:lifecycle:transition: description/exposition')) {
+            if (doc.includes('cpee:lifecycle:transition: status/exposition') && /^\s+type: Model Generation\s*$/m.test(doc)) {
                 const lines = doc.split('\n').filter(line => line.trim().length > 0);
                 totalExpositionLines += lines.length;
             }

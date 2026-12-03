@@ -39,7 +39,18 @@
    align-items: stretch;
 }
 
-/* Step Navigation */
+/* Row with step navigation and change summary */
+.step-navigation-row {
+   order: 4;
+   flex: 0 0 100%;
+   display: flex;
+   flex-wrap: wrap;
+   gap: var(--spacing-sm);
+   align-items: stretch;
+}
+
+/* Step Navigation: sized to its content; only grows (to full width) when the summary wraps below it,
+   because the summary's flex-grow is far larger */
 .step-navigation {
    display: flex;
    justify-content: space-between;
@@ -51,10 +62,9 @@
    box-shadow: var(--shadow);
    height: var(--nav-height);
    box-sizing: border-box;
-   order: 4;
-   flex: 0 0 100%;
+   flex: 1 0 auto;
    position: relative;
-   gap: var(--spacing-sm);
+   gap: var(--spacing-lg); /* same as the padding, so the separator sits evenly between the buttons */
 }
 
 /* Theme Selector */
@@ -134,7 +144,7 @@
    display: flex;
    justify-content: space-between;
    align-items: center;
-   gap: var(--spacing-sm);
+   gap: var(--spacing-lg);
 }
 
 /* Center group in left section */
@@ -151,17 +161,17 @@
    display: flex;
    align-items: center;
    justify-content: flex-end;
-   gap: var(--spacing-md);
+   gap: var(--spacing-lg);
    flex-shrink: 0;
    height: 100%;
-   padding-left: var(--spacing-md);
 }
 
-/* Vertical separator in navigation */
+/* Vertical separator in navigation: extends into the box padding so it ends
+   --spacing-xs from the box edges, like the metadata column divider */
 .nav-separator {
    width: 1px;
    background-color: var(--border-color);
-   margin: 0;
+   margin: calc(var(--spacing-xs) - var(--spacing-lg)) 0;
    flex-shrink: 0;
    align-self: stretch;
 }
@@ -196,6 +206,22 @@
    font-size: var(--font-size-md);
    padding: 0 10px;
    white-space: nowrap; /* Prevent wrapping to multiple lines */
+   line-height: 1.2;
+}
+
+/* Step counter with mode line below */
+.step-counter-group {
+   display: flex;
+   flex-direction: column;
+   align-items: center;
+   justify-content: center;
+}
+
+.step-mode {
+   font-size: var(--font-size-sm);
+   color: var(--text-secondary);
+   white-space: nowrap;
+   line-height: 1.2;
 }
 
 /* Dropdown container */
@@ -313,28 +339,92 @@
 
 .metadata-display {
    display: flex;
-   flex-direction: column;
-   align-items: center;
-   justify-content: center;
-   gap: var(--spacing-xs);
+   align-items: stretch;
    background: var(--surface-color);
-   padding: 0 var(--spacing-lg);
+   padding: var(--spacing-xs) 0;
    border-radius: var(--border-radius);
    border: 1px solid var(--border-color);
    box-shadow: var(--shadow);
    font-family: var(--font-mono);
    font-size: var(--font-size-sm);
    color: var(--text-secondary);
-   height: var(--nav-height);
+   min-height: var(--nav-height);
    box-sizing: border-box;
    flex: 1;
    order: 2;
+   min-width: 0;
+   container-type: inline-size;
+}
+
+/* Two equal columns: UUID + LLM | tokens; stacked when the box gets narrow */
+.metadata-columns {
+   flex: 1;
+   min-width: 0;
+   display: flex;
+}
+
+@container (max-width: 520px) {
+   .metadata-columns {
+      flex-direction: column;
+      gap: var(--spacing-xs);
+   }
+
+   .metadata-columns .metadata-column + .metadata-column {
+      border-left: none;
+      border-top: 1px solid var(--border-color);
+      padding-top: var(--spacing-xs);
+   }
+}
+
+.metadata-column {
+   flex: 1 1 0;
+   min-width: 0;
+   display: flex;
+   flex-direction: column;
+   align-items: center;
+   justify-content: center;
+   gap: var(--spacing-xs);
+   padding: 0 var(--spacing-lg);
+}
+
+.metadata-column + .metadata-column {
+   border-left: 1px solid var(--border-color);
 }
 
 .metadata-field {
    display: flex;
    align-items: center;
    gap: var(--spacing-xs);
+   white-space: nowrap;
+}
+
+/* Change summary box next to the step navigation; wraps below it when narrower than its flex-basis */
+.step-summary {
+   flex: 999 1 250px;
+   min-width: 0;
+   min-height: var(--nav-height);
+   box-sizing: border-box;
+   display: flex;
+   justify-content: center;
+   align-items: center;
+   gap: var(--spacing-xs);
+   background: var(--surface-color);
+   padding: var(--spacing-sm) var(--spacing-lg);
+   border-radius: var(--border-radius);
+   border: 1px solid var(--border-color);
+   box-shadow: var(--shadow);
+   font-size: var(--font-size-sm);
+   text-align: center;
+}
+
+.step-summary .metadata-label {
+   white-space: nowrap;
+}
+
+.step-summary-value {
+   font-weight: 600;
+   color: var(--secondary-color);
+   user-select: text;
 }
 
 .metadata-label {
@@ -343,8 +433,7 @@
    font-family: var(--font-sans); /* Same font as step-counter */
 }
 
-.metadata-display #uuid-value,
-.metadata-display #llm-value {
+.metadata-display .metadata-value {
    font-weight: 600;
    color: var(--secondary-color);
    user-select: text;
