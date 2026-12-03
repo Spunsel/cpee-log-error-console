@@ -51,18 +51,18 @@ export class CPEENodeExtractor {
                 }
             });
             
-            // The CPEE WfAdaptor names each gateway's SVG element-id positionally
-            // per gateway type in document order (e.g. choose_0, choose_1, parallel_0,
-            // loop_0). Reproduce that here so a clicked gateway (identified only by
-            // its SVG element-id) can be matched back to the extracted node.
+            // The CPEE WfAdaptor sets each element's SVG element-id to its id, else
+            // its eid, else "<tag>_<N>" where N counts (per tag) only the elements
+            // without id/eid. Reproduce that here so a clicked gateway (identified
+            // only by its SVG element-id) can be matched back to the extracted node.
             const gatewayTypeCounts = {};
             gatewayElements.forEach((element) => {
                 const tagName = element.tagName.toLowerCase();
-                const typeIndex = gatewayTypeCounts[tagName] === undefined
-                    ? 0
-                    : gatewayTypeCounts[tagName] + 1;
-                gatewayTypeCounts[tagName] = typeIndex;
-                const gatewaySvgId = `${tagName}_${typeIndex}`;
+                let gatewaySvgId = element.getAttribute('id') || element.getAttribute('eid');
+                if (!gatewaySvgId) {
+                    gatewayTypeCounts[tagName] = (gatewayTypeCounts[tagName] ?? -1) + 1;
+                    gatewaySvgId = `${tagName}_${gatewayTypeCounts[tagName]}`;
+                }
 
                 const gateway = this.extractTaskFromElement(element, position, gatewaySvgId);
                 if (gateway && gateway.isValid()) {
@@ -104,11 +104,11 @@ export class CPEENodeExtractor {
         const gatewayTypes = ['choose', 'parallel', 'loop'];
         const elements = [];
 
-        // The CPEE WfAdaptor numbers each gateway's SVG element-id (choose_N /
-        // parallel_N / loop_N) per type when it emits the *closing* element, i.e.
-        // in POST-ORDER: a nested gateway is finished (and numbered) before its
-        // enclosing gateway. Collect gateways in that same post-order so the
-        // positional element-id assigned in extract() matches the rendered SVG.
+        // For gateways without id/eid, the CPEE WfAdaptor numbers the SVG
+        // element-id (choose_N / parallel_N / loop_N) per type when it emits the
+        // *closing* element, i.e. in POST-ORDER: a nested gateway is finished (and
+        // numbered) before its enclosing gateway. Collect gateways in that same
+        // post-order so the positional element-id assigned in extract() matches.
         const visit = (node) => {
             if (!node) {
                 return;
@@ -155,8 +155,8 @@ export class CPEENodeExtractor {
      * Extract NodeIdentifier from a single XML element
      * @param {Element} element - XML element
      * @param {number} position - Position in workflow
-     * @param {string|null} gatewaySvgId - Positional SVG element-id for gateways
-     *        (e.g. 'choose_0', 'parallel_0', 'loop_0'), matching the WfAdaptor.
+     * @param {string|null} gatewaySvgId - SVG element-id for gateways (eid, or
+     *        positional 'choose_0' / 'parallel_0' / 'loop_0'), matching the WfAdaptor.
      * @returns {NodeIdentifier|null} NodeIdentifier or null
      */
     static extractTaskFromElement(element, position, gatewaySvgId = null) {
@@ -175,9 +175,9 @@ export class CPEENodeExtractor {
             // the canonical cross-format id for input-cpee (eid + 's' suffix).
             const eid = element.getAttribute('eid') || null;
             
-            // Determine the node id. For gateways, use the positional SVG element-id
-            // (choose_0, parallel_0, loop_0) so it matches the rendered SVG element-id
-            // exactly (the SVG carries no alt_id/eid attribute). The canonical
+            // Determine the node id. For gateways, use the SVG element-id computed in
+            // extract() (eid, or positional choose_0 / parallel_0 / loop_0) so it
+            // matches the rendered SVG element-id exactly. The canonical
             // cross-format id is derived separately from eid/altId.
             let id = element.getAttribute('id');
             if (!id) {

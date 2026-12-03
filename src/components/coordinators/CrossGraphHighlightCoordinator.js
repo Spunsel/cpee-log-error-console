@@ -231,11 +231,11 @@ export class CrossGraphHighlightCoordinator {
             return;
         }
         
-        // For CPEE gateways (element-id like "choose_1", "parallel_0"), resolve to mapping ID
+        // For CPEE gateways (element-id like "e5" or "choose_1"), resolve to mapping ID
         let resolvedTaskId = taskId;
         let resolvedGatewayObject = null;
         if (sectionId.includes('cpee') && this.currentStepMapping) {
-            if (CPEENodeExtractor.isCPEEGatewayElementId(taskId)) {
+            if (this.isCPEEGatewayElementId(taskId, sectionId)) {
                 // console.log('[CrossGraphHighlight] CPEE gateway clicked, resolving element-id to mapping ID');
                 const resolved = this.resolveCPEEGatewayElementId(taskId, sectionId);
                 if (resolved) {
@@ -268,16 +268,30 @@ export class CrossGraphHighlightCoordinator {
     }
     
     /**
-     * Resolve a clicked CPEE gateway element-id (like "choose_1") to a gateway
+     * Check whether an SVG element-id in a CPEE section belongs to a gateway.
+     * The WfAdaptor uses the gateway's eid as element-id, or "<tag>_<N>" if it has none.
+     * @param {string} elementId - SVG element-id
+     * @param {string} sectionId - Section ID ('input-cpee' or 'output-cpee')
+     * @returns {boolean} True if the element-id identifies a gateway
+     */
+    isCPEEGatewayElementId(elementId, sectionId) {
+        if (CPEENodeExtractor.isCPEEGatewayElementId(elementId)) {
+            return true;
+        }
+        const node = elementId ? this.currentStepMapping?.getTask(elementId, sectionId) : null;
+        return !!node && isGatewayNode(node);
+    }
+
+    /**
+     * Resolve a clicked CPEE gateway element-id (like "e5" or "choose_1") to a gateway
      * descriptor carrying its canonical cross-format id.
      *
-     * The rendered CPEE SVG carries no semantic id (alt_id/eid) on its elements —
-     * only the positional element-id (choose_N / parallel_N / loop_N). The
-     * extractor assigns that same positional id to the gateway node, so we can
-     * look the node up directly and derive its canonical id (eid+'s' for
-     * input-cpee, altId for output-cpee).
+     * The rendered CPEE SVG identifies elements only by their element-id (eid, or
+     * positional choose_N / parallel_N / loop_N). The extractor assigns that same
+     * id to the gateway node, so we can look the node up directly and derive its
+     * canonical id (eid+'s' for input-cpee, altId for output-cpee).
      *
-     * @param {string} elementId - CPEE element-id like "choose_1", "parallel_0", "loop_0"
+     * @param {string} elementId - CPEE element-id like "e5", "choose_1", "parallel_0"
      * @param {string} sectionId - Section ID ('input-cpee' or 'output-cpee')
      * @returns {Object|null} Gateway descriptor { id, altId (canonical), eid, type } or null
      */
@@ -292,7 +306,7 @@ export class CrossGraphHighlightCoordinator {
             const canonicalId = getCanonicalNodeId(gateway, sectionId);
             // console.log('[CrossGraphHighlight] ✓ Resolved CPEE gateway:', { elementId, sectionId, canonicalId });
             return {
-                id: elementId, // SVG element-id (positional)
+                id: elementId, // SVG element-id
                 altId: canonicalId, // canonical cross-format id (e.g. e5s)
                 eid: gateway.eid || null,
                 type: gateway.type
@@ -634,11 +648,10 @@ export class CrossGraphHighlightCoordinator {
             // });
             
             // For CPEE sections, the gateway node id IS the SVG element-id
-            // (positional: choose_N / parallel_N / loop_N). The rendered SVG carries
-            // no alt_id/eid, so we match purely on that element-id.
+            // (eid, or positional choose_N / parallel_N / loop_N), so we match on it.
             if (isCPEESection) {
                 // Highlight every gateway sharing this canonical id (duplicates from
-                // loop unrolling), each identified by its positional element-id.
+                // loop unrolling), each identified by its element-id.
                 const gatewayDuplicates = this.currentStepMapping.getTasksByCanonicalId(
                     altId,
                     targetSection,
@@ -759,14 +772,14 @@ export class CrossGraphHighlightCoordinator {
     }
 
     /**
-     * Highlight a CPEE gateway by its positional SVG element-id.
+     * Highlight a CPEE gateway by its SVG element-id (eid or positional choose_N).
      * A gateway is rendered as multiple SVG elements sharing the same element-id
      * (e.g. the opening "choose_exclusive" and closing "choose_exclusive_finish"
      * both use element-id "choose_0"); all of them are highlighted.
      *
      * @param {HTMLElement} container - SVG container for the section
      * @param {string} sectionId - Section identifier
-     * @param {string} elementId - SVG element-id (choose_N / parallel_N / loop_N)
+     * @param {string} elementId - SVG element-id (eid, or choose_N / parallel_N / loop_N)
      * @param {boolean} isActive - Whether this is the active (clicked) gateway
      * @returns {boolean} True if at least one element was highlighted
      */
@@ -814,7 +827,7 @@ export class CrossGraphHighlightCoordinator {
         // Options for findTaskInSVG with extractor functions
         const findOptions = {
             findSvgElementByAltId: CPEENodeExtractor.findSvgElementByAltId,
-            isCPEEGatewayElementId: CPEENodeExtractor.isCPEEGatewayElementId,
+            isCPEEGatewayElementId: (elementId) => this.isCPEEGatewayElementId(elementId, sectionId),
             usesGwNamingConvention: MermaidNodeExtractor.usesGwNamingConvention,
             getPairedGatewayId: MermaidNodeExtractor.getPairedGatewayId
         };
@@ -857,7 +870,7 @@ export class CrossGraphHighlightCoordinator {
      * be found by scanning the SVG. Instead we resolve the canonical id from the
      * mapping (via the element's element-id) and highlight all nodes in the
      * section that map to that same canonical id. A gateway/task is rendered as
-     * one or more SVG groups sharing its positional element-id (opening + closing
+     * one or more SVG groups sharing its element-id (opening + closing
      * halves), all of which are highlighted.
      *
      * @param {string} sectionId - CPEE section identifier
@@ -925,11 +938,11 @@ export class CrossGraphHighlightCoordinator {
                 // Use gateway highlight for choose/parallel, otherwise task.
                 // The closing half of a gateway (e.g. choose_exclusive_finish) is a
                 // "primitive" group without the choose/parallel/complex class, so also
-                // detect gateways by their positional element-id (choose_N/parallel_N/loop_N).
+                // detect gateways by their element-id.
                 const cls = taskElement.classList || { contains: () => false };
                 const elementId = (taskElement.getAttribute && taskElement.getAttribute('element-id')) || '';
                 const isGateway = cls.contains('choose') || cls.contains('parallel') || cls.contains('complex')
-                    || CPEENodeExtractor.isCPEEGatewayElementId(elementId);
+                    || this.isCPEEGatewayElementId(elementId, sectionId);
                 if (isGateway && this.highlightingService.highlightCPEEGateway) {
                     this.highlightingService.highlightCPEEGateway(taskElement, isActive);
                 } else {
