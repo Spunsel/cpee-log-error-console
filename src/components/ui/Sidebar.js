@@ -184,6 +184,52 @@ export class Sidebar {
         this.instanceService.setCurrentInstance(uuid);
     }
 
+    /**
+     * Select the tab below the active one (no wrap-around). With no active tab,
+     * selects the first. Scrolls the new tab to the vertical middle of the
+     * sidebar if it sits below the middle.
+     */
+    selectNextTab() {
+        const instanceTabs = this.getInstanceTabs();
+        if (!instanceTabs) {
+            return;
+        }
+
+        const tabs = Array.from(instanceTabs.querySelectorAll('.instance-tab'));
+        const activeIndex = tabs.findIndex(tab => tab.classList.contains('active'));
+        const nextTab = tabs[activeIndex + 1];
+        if (!nextTab) {
+            return;
+        }
+
+        const uuid = nextTab.dataset.uuid;
+        this.setActiveTab(uuid);
+        this.eventBus.emit('sidebar:instanceSelected', { uuid });
+        this.scrollTabToMiddleIfBelow(nextTab);
+    }
+
+    /**
+     * @param {HTMLElement} tab - Tab element inside the scrollable sidebar content
+     */
+    scrollTabToMiddleIfBelow(tab) {
+        const scrollContainer = tab.closest('.sidebar-content');
+        if (!scrollContainer) {
+            return;
+        }
+
+        const containerRect = scrollContainer.getBoundingClientRect();
+        const tabRect = tab.getBoundingClientRect();
+        const tabCenter = tabRect.top - containerRect.top + tabRect.height / 2;
+        const containerMiddle = scrollContainer.clientHeight / 2;
+
+        if (tabCenter > containerMiddle) {
+            scrollContainer.scrollTo({
+                top: scrollContainer.scrollTop + (tabCenter - containerMiddle),
+                behavior: 'smooth'
+            });
+        }
+    }
+
     removeInstanceTab(uuid) {
         const instanceTabs = this.getInstanceTabs();
         if (!instanceTabs) {

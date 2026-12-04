@@ -183,6 +183,10 @@ export class CPEEDebugConsole {
             this.stepViewer.navigator.nextStep();
         });
 
+        this.eventBus.on('keyboard:ctrlArrowDown', () => {
+            this.sidebar.selectNextTab();
+        });
+
         // Header click to return home
         this.eventBus.on('header:click', () => {
             this.returnToHome();
@@ -219,6 +223,12 @@ export class CPEEDebugConsole {
                 activeElement.tagName === 'TEXTAREA' ||
                 activeElement.isContentEditable
             )) {
+                return;
+            }
+
+            if (e.ctrlKey && e.key === 'ArrowDown') {
+                e.preventDefault();
+                this.eventBus.emit('keyboard:ctrlArrowDown');
                 return;
             }
 
