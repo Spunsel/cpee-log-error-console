@@ -373,13 +373,7 @@ export class CPEEDebugConsole {
         this.stateManager.setState('currentStepIndex', 0);
         this.stateManager.setState('ui.activeView', 'home');
         
-        // Deactivate all tabs but keep instances loaded
-        const instanceTabs = this.getElement('instanceTabs');
-        if (instanceTabs) {
-            instanceTabs.querySelectorAll('.instance-tab').forEach(tab => {
-                tab.classList.remove('active');
-            });
-        }
+        this.sidebar.clearActiveTab();
         
         // Show instance loader and hide debugging interface
         this.instanceLoaderViewer.show();

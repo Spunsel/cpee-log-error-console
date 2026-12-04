@@ -177,11 +177,32 @@ export class Sidebar {
 
         // Update tab styles
         instanceTabs.querySelectorAll('.instance-tab').forEach(tab => {
-            tab.classList.toggle('active', tab.dataset.uuid === uuid);
+            const isActive = tab.dataset.uuid === uuid;
+            tab.classList.toggle('active', isActive);
+            if (isActive) {
+                tab.title = 'Ctrl + ↓: next instance';
+            } else {
+                tab.removeAttribute('title');
+            }
         });
 
         // Update instance service
         this.instanceService.setCurrentInstance(uuid);
+    }
+
+    /**
+     * Deactivate all tabs without unloading instances
+     */
+    clearActiveTab() {
+        const instanceTabs = this.getInstanceTabs();
+        if (!instanceTabs) {
+            return;
+        }
+
+        instanceTabs.querySelectorAll('.instance-tab').forEach(tab => {
+            tab.classList.remove('active');
+            tab.removeAttribute('title');
+        });
     }
 
     /**
