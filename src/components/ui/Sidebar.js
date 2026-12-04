@@ -180,7 +180,7 @@ export class Sidebar {
             const isActive = tab.dataset.uuid === uuid;
             tab.classList.toggle('active', isActive);
             if (isActive) {
-                tab.title = 'Ctrl + ↓: next instance';
+                tab.title = 'Ctrl + ↑/↓: previous/next instance';
             } else {
                 tab.removeAttribute('title');
             }
@@ -205,12 +205,22 @@ export class Sidebar {
         });
     }
 
-    /**
-     * Select the tab below the active one (no wrap-around). With no active tab,
-     * selects the first. Scrolls the new tab to the vertical middle of the
-     * sidebar if it sits below the middle.
-     */
     selectNextTab() {
+        this.selectAdjacentTab(1);
+    }
+
+    selectPreviousTab() {
+        this.selectAdjacentTab(-1);
+    }
+
+    /**
+     * Select the tab below (1) or above (-1) the active one, without wrap-around.
+     * With no active tab, selects the first (down) or last (up). Scrolls the new
+     * tab to the vertical middle of the sidebar if it sits past the middle in the
+     * direction of travel.
+     * @param {1|-1} direction
+     */
+    selectAdjacentTab(direction) {
         const instanceTabs = this.getInstanceTabs();
         if (!instanceTabs) {
             return;
@@ -218,21 +228,25 @@ export class Sidebar {
 
         const tabs = Array.from(instanceTabs.querySelectorAll('.instance-tab'));
         const activeIndex = tabs.findIndex(tab => tab.classList.contains('active'));
-        const nextTab = tabs[activeIndex + 1];
-        if (!nextTab) {
+        const targetIndex = activeIndex === -1
+            ? (direction > 0 ? 0 : tabs.length - 1)
+            : activeIndex + direction;
+        const targetTab = tabs[targetIndex];
+        if (!targetTab) {
             return;
         }
 
-        const uuid = nextTab.dataset.uuid;
+        const uuid = targetTab.dataset.uuid;
         this.setActiveTab(uuid);
         this.eventBus.emit('sidebar:instanceSelected', { uuid });
-        this.scrollTabToMiddleIfBelow(nextTab);
+        this.scrollTabToMiddleIfPast(targetTab, direction);
     }
 
     /**
      * @param {HTMLElement} tab - Tab element inside the scrollable sidebar content
+     * @param {1|-1} direction - 1: scroll if below the middle, -1: if above
      */
-    scrollTabToMiddleIfBelow(tab) {
+    scrollTabToMiddleIfPast(tab, direction) {
         const scrollContainer = tab.closest('.sidebar-content');
         if (!scrollContainer) {
             return;
@@ -243,9 +257,10 @@ export class Sidebar {
         const tabCenter = tabRect.top - containerRect.top + tabRect.height / 2;
         const containerMiddle = scrollContainer.clientHeight / 2;
 
-        if (tabCenter > containerMiddle) {
+        const offset = tabCenter - containerMiddle;
+        if (Math.sign(offset) === direction) {
             scrollContainer.scrollTo({
-                top: scrollContainer.scrollTop + (tabCenter - containerMiddle),
+                top: scrollContainer.scrollTop + offset,
                 behavior: 'smooth'
             });
         }

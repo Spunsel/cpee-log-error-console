@@ -187,6 +187,10 @@ export class CPEEDebugConsole {
             this.sidebar.selectNextTab();
         });
 
+        this.eventBus.on('keyboard:ctrlArrowUp', () => {
+            this.sidebar.selectPreviousTab();
+        });
+
         // Header click to return home
         this.eventBus.on('header:click', () => {
             this.returnToHome();
@@ -229,6 +233,11 @@ export class CPEEDebugConsole {
             if (e.ctrlKey && e.key === 'ArrowDown') {
                 e.preventDefault();
                 this.eventBus.emit('keyboard:ctrlArrowDown');
+                return;
+            }
+            if (e.ctrlKey && e.key === 'ArrowUp') {
+                e.preventDefault();
+                this.eventBus.emit('keyboard:ctrlArrowUp');
                 return;
             }
 
