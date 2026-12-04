@@ -218,6 +218,10 @@ export class CPEEDebugConsole {
             });
         }
 
+        // Max 5 instance switches per second per direction
+        const INSTANCE_SWITCH_INTERVAL_MS = 200;
+        const lastInstanceSwitchAt = { ArrowUp: -Infinity, ArrowDown: -Infinity };
+
         // Keyboard navigation for step viewing (arrow keys)
         document.addEventListener('keydown', (e) => {
             // Don't trigger if user is typing in an input or textarea
@@ -230,14 +234,14 @@ export class CPEEDebugConsole {
                 return;
             }
 
-            if (e.ctrlKey && e.key === 'ArrowDown') {
+            if (e.ctrlKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
                 e.preventDefault();
-                this.eventBus.emit('keyboard:ctrlArrowDown');
-                return;
-            }
-            if (e.ctrlKey && e.key === 'ArrowUp') {
-                e.preventDefault();
-                this.eventBus.emit('keyboard:ctrlArrowUp');
+                const now = performance.now();
+                if (now - lastInstanceSwitchAt[e.key] < INSTANCE_SWITCH_INTERVAL_MS) {
+                    return;
+                }
+                lastInstanceSwitchAt[e.key] = now;
+                this.eventBus.emit(e.key === 'ArrowDown' ? 'keyboard:ctrlArrowDown' : 'keyboard:ctrlArrowUp');
                 return;
             }
 
